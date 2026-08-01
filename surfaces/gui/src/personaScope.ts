@@ -3,27 +3,33 @@
 // a transparent per-conversation scratch dir, with real folders added as roots when needed —
 // no folder gate, ever. (The old workspace enum — git/project/deliverable/none — collapsed
 // into family; owner decision 2026-07-03, UX-DECISIONS §16.)
+import { BRAND_ASSISTANT } from "./brand";
+
 export function isProjectScoped(p?: { workspace?: string; family?: string }): boolean {
   return p?.family === "code";
 }
 
-// Persona naming: the product is "OpenWorker"; the personas are a "Coworker" family — Coworker
-// (general), Code Coworker, Ops Coworker. In lists/chrome we use the SHORT label (Coworker / Code /
-// Ops); the persona detail page uses the FULL family name. Backend names are left untouched (the
-// API + tests keep "OpenWorker" / "Ops Coworker"); this is purely the display layer.
+// Persona naming: product is Hugo; personas are an assistant family. Backend ids stay
+// ("cowork", "code", …) — this file is display-only.
 
-// Short label for the sidebar + top bar: "Coworker" / "Code" / "Ops" / "Chat".
+// Short label for the sidebar + top bar.
 export function shortPersonaName(name?: string, id?: string): string {
-  if (id === "cowork") return "Coworker";
+  if (id === "cowork") return BRAND_ASSISTANT;
   const n = (name || id || "").trim();
-  return n.replace(/\s*coworker$/i, "").trim() || n;
+  const stripped = n.replace(/\s*coworker$/i, "").trim() || n;
+  if (/^code$/i.test(stripped)) return "代码";
+  if (/^ops$/i.test(stripped)) return "运维";
+  if (/^chat$/i.test(stripped)) return "聊天";
+  return stripped;
 }
 
-// Full family name for the persona detail page: "Coworker" / "Code Coworker" / "Ops Coworker".
-// Chat isn't a coworker — left as-is.
+// Full family name for the persona detail page.
 export function fullPersonaName(name?: string, id?: string): string {
-  if (id === "cowork") return "Coworker";
+  if (id === "cowork") return `${BRAND_ASSISTANT}`;
   const n = (name || id || "").trim();
-  if (id === "chat" || !n) return n;
-  return /coworker$/i.test(n) ? n : `${n} Coworker`;
+  if (id === "chat" || !n) return n || "聊天";
+  const base = n.replace(/\s*coworker$/i, "").trim() || n;
+  if (/^code$/i.test(base)) return "代码助手";
+  if (/^ops$/i.test(base)) return "运维助手";
+  return /助手$/.test(base) ? base : `${base}助手`;
 }

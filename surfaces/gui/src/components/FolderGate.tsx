@@ -9,7 +9,7 @@ import { chooseFolder } from "../tauri";
 interface Props {
   onChoose: (path: string, branch?: string | null) => void;
   onCancel?: () => void; // present when changing folder mid-session
-  create?: boolean; // "New project" mode: create the folder if missing
+  create?: boolean; // "新建项目" mode: create the folder if missing
 }
 
 export function FolderGate({ onChoose, onCancel, create }: Props) {
@@ -40,33 +40,33 @@ export function FolderGate({ onChoose, onCancel, create }: Props) {
     <div className="gate-overlay">
       <div className="gate">
         <div className="gate-mark">✦</div>
-        <h2>{create ? "New project" : "Choose a project folder"}</h2>
+        <h2>{create ? "新建项目" : "选择项目文件夹"}</h2>
         <p className="gate-sub">
           {create
-            ? "Pick a folder or enter a path. If the path doesn't exist, it will be created."
-            : "This coworker needs a workspace to read, edit, and run in."}
+            ? "选择文件夹或输入路径。若路径不存在，将自动创建。"
+            : "此助手需要一个工作区才能读取、编辑与运行。"}
         </p>
 
         <div className="gate-input">
           <input
-            placeholder="/path/to/your/project"
+            placeholder="项目路径，例如 D:\\projects\\app"
             value={path}
             onChange={(e) => setPath(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && open(path, create)}
             autoFocus
           />
-          <button className="btn" onClick={browse} title="Pick a folder">
-            Browse…
+          <button className="btn" onClick={browse} title="选择文件夹">
+            浏览…
           </button>
           <button className="btn primary" onClick={() => open(path, create)} disabled={!path.trim()}>
-            {create ? "Create" : "Open"}
+            {create ? "创建" : "打开"}
           </button>
         </div>
         {error && <div className="gate-error">{error}</div>}
 
         {recents.length > 0 && (
           <>
-            <div className="gate-label">Recent</div>
+            <div className="gate-label">最近</div>
             <div className="gate-recents">
               {recents.map((w) => (
                 <div className="gate-recent" key={w.path} onClick={() => open(w.path)} title={w.path}>

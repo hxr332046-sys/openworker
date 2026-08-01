@@ -33,7 +33,7 @@ const CHIP = "text-[10.5px] px-1.5 py-0.5 rounded border border-line text-muted"
 type Source = "all" | "openworker" | "team";
 
 function sourceOf(p: GalleryPersona): Exclude<Source, "all"> {
-  return p.publisher === "OpenWorker" ? "openworker" : "team";
+  return p.publisher === "OpenWorker" || p.publisher === "Hugo" ? "openworker" : "team";
 }
 
 function ConnectorChip({ name }: { name: string }) {
@@ -143,9 +143,9 @@ export function GalleryModal({
       <div className="flex items-center gap-2 mb-4">
         {(
           [
-            ["all", "All"],
-            ["openworker", "From OpenWorker"],
-            ["team", "From your team"],
+            ["all", "全部"],
+            ["openworker", "来自 Hugo"],
+            ["team", "来自团队"],
           ] as [Source, string][]
         ).map(([key, label]) => (
           <button
@@ -165,14 +165,14 @@ export function GalleryModal({
 
       {unavailable && cloud?.signed_in && (
         <div className="text-[12.5px] text-muted">
-          The gallery is unreachable right now — try again in a moment.
+          画廊暂时无法访问 — 请稍后再试。
         </div>
       )}
 
       {featured.length > 0 && (
         <>
           <div className="text-[11px] uppercase tracking-[0.05em] text-faint font-semibold mb-2">
-            Featured
+            精选
           </div>
           <div className="flex gap-3 overflow-x-auto hairline-scroll pb-2 mb-5" data-testid="gallery-featured">
             {featured.map((p) => (
@@ -198,7 +198,7 @@ export function GalleryModal({
       )}
 
       <div className="text-[11px] uppercase tracking-[0.05em] text-faint font-semibold mb-2">
-        All personas
+        全部角色
       </div>
       <div className="space-y-2">
         {visible.map((p) => {
@@ -229,9 +229,9 @@ export function GalleryModal({
               </div>
               <div className="shrink-0 flex items-center">
                 {isInstalled ? (
-                  <span className="text-[12px] text-muted">Installed</span>
+                  <span className="text-[12px] text-muted">已安装</span>
                 ) : (
-                  <span className="text-[12.5px] text-accent">View & install →</span>
+                  <span className="text-[12.5px] text-accent">查看并安装 →</span>
                 )}
               </div>
             </div>
@@ -240,17 +240,17 @@ export function GalleryModal({
         {visible.length === 0 && !unavailable && (
           <div className="text-[12.5px] text-muted py-4">
             {source === "team"
-              ? "Nothing shared with your team yet."
+              ? "团队尚未分享任何角色。"
               : q
-              ? "No personas match your search."
-              : "No personas published yet."}
+              ? "没有匹配搜索的角色。"
+              : "尚未发布任何角色。"}
           </div>
         )}
       </div>
 
       {source !== "team" && teamCount === 0 && (
         <div className="mt-5 pt-3 border-t border-line text-[12px] text-faint" data-testid="gallery-team-teaser">
-          From your team — nothing shared yet. Publishing a persona to your teammates is coming soon.
+          来自团队 — 暂无分享。向队友发布角色的功能即将推出。
         </div>
       )}
     </div>
@@ -264,10 +264,10 @@ export function GalleryModal({
         className="text-[12.5px] text-muted hover:text-ink mb-3"
         onClick={() => setDetailSlug(null)}
       >
-        ← Gallery
+        ← 画廊
       </button>
       {!detail ? (
-        <div className="text-[12.5px] text-muted">Loading…</div>
+        <div className="text-[12.5px] text-muted">加载中…</div>
       ) : !detail.ok || !card ? (
         <div className="text-[12.5px] text-danger">{detail.error || "could not load details"}</div>
       ) : (
@@ -285,10 +285,10 @@ export function GalleryModal({
             </div>
             <div className="shrink-0">
               {installed.has(detailSlug) ? (
-                <span className="text-[12.5px] text-muted">Installed</span>
+                <span className="text-[12.5px] text-muted">已安装</span>
               ) : (
                 <button className={BTN_ACCENT} onClick={() => install(detailSlug)} disabled={busy}>
-                  {busy ? "Installing…" : "Install"}
+                  {busy ? "安装中…" : "安装"}
                 </button>
               )}
             </div>
@@ -298,10 +298,10 @@ export function GalleryModal({
           {justInstalled && (
             <div className="rounded-lg border border-okLine bg-okSoft px-3.5 py-2.5 flex items-center gap-3">
               <span className="flex-1 text-[12.5px] text-ok">
-                Installed — it&rsquo;s waiting in Personas, disabled until you approve and enable it.
+                已安装 — 角色已在「角色」页等待，需你批准并启用后才会生效。
               </span>
               <button className={BTN_ACCENT} onClick={onClose}>
-                Done
+                完成
               </button>
             </div>
           )}
@@ -317,29 +317,28 @@ export function GalleryModal({
           {caps && (
             <div className={CARD + " p-4"} data-testid="gallery-capabilities">
               <div className="text-[13px] font-semibold mb-2">
-                What it can do — verified from its manifest
+                它能做什么 — 已从清单验证
               </div>
               <div className="text-[12px] text-faint mb-3">
-                Read by this app&rsquo;s own parser, so it matches exactly what the install
-                consent will ask you to approve. No executable code is installed.
+                由本应用自行解析，与安装时需要你批准的权限完全一致。不会安装可执行代码。
               </div>
               <div className="space-y-2 text-[12.5px]">
                 <div>
-                  <span className="text-muted">Tools: </span>
-                  {caps.tools.join(", ") || "none"}
+                  <span className="text-muted">工具：</span>
+                  {caps.tools.join(", ") || "无"}
                   {caps.risk.length > 0 && (
-                    <span className="text-faint"> · risk: {caps.risk.join(", ")}</span>
+                    <span className="text-faint"> · 风险：{caps.risk.join(", ")}</span>
                   )}
                 </div>
                 <div>
-                  <span className="text-muted">Permissions: </span>
-                  {caps.recommended_mode} mode
-                  {caps.messaging ? " · can use messaging" : ""}
-                  {caps.mcp.length > 0 ? ` · MCP: ${caps.mcp.join(", ")}` : ""}
+                  <span className="text-muted">权限：</span>
+                  {caps.recommended_mode} 模式
+                  {caps.messaging ? " · 可使用消息" : ""}
+                  {caps.mcp.length > 0 ? ` · MCP：${caps.mcp.join(", ")}` : ""}
                 </div>
                 {(detail.recommends?.length ?? 0) > 0 && (
                   <div>
-                    <div className="text-muted mb-1.5">Works with these connections:</div>
+                    <div className="text-muted mb-1.5">可配合以下连接使用：</div>
                     <div className="space-y-1.5">
                       {detail.recommends!.map((r) => (
                         <div key={r.kind + r.ref} className="flex items-baseline gap-2">
@@ -353,8 +352,7 @@ export function GalleryModal({
                       ))}
                     </div>
                     <div className="text-[11.5px] text-faint mt-2">
-                      You connect these yourself (one click when signed in) — installing the
-                      coworker grants it nothing until you do.
+                      这些连接需你自行完成（登录后一键即可）— 安装角色不会自动授予任何连接权限。
                     </div>
                   </div>
                 )}
@@ -372,16 +370,16 @@ export function GalleryModal({
       <div className="absolute left-1/2 top-[6vh] -translate-x-1/2 w-[720px] max-w-[94vw] max-h-[88vh] rounded-xl2 border border-line bg-panel shadow-2xl overflow-hidden flex flex-col">
         <div className="px-5 pt-4 pb-3 border-b border-line flex items-center gap-3 shrink-0">
           <div className="min-w-0 flex-1">
-            <div className="text-[15px] font-semibold">Persona Gallery</div>
+            <div className="text-[15px] font-semibold">角色画廊</div>
             <div className="text-[12px] text-muted">
-              Curated coworkers · installs stay disabled until you approve them
+              Hugo 精选角色 · 安装后保持禁用，需你批准后才启用
             </div>
           </div>
           {cloud?.signed_in && !detailSlug && (
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search personas"
+              placeholder="搜索角色"
               className="w-[180px] px-3 py-1.5 rounded-lg border border-line bg-paper text-[12.5px] text-ink outline-none focus:border-accent"
             />
           )}
@@ -409,15 +407,14 @@ export function GalleryModal({
           ) : cloud && !cloud.signed_in ? (
             <div className={CARD + " p-5 flex items-center gap-4"} data-testid="gallery-signin">
               <div className="min-w-0 flex-1">
-                <div className="font-semibold text-[14px] mb-1">Sign in to browse the Gallery</div>
+                <div className="font-semibold text-[14px] mb-1">登录以浏览图库</div>
                 <div className="text-[12.5px] text-muted leading-relaxed">
-                  The Gallery is a curated set of coworkers from OpenWorker Cloud and needs a
-                  (free) cloud sign-in. Installing personas from a folder or Git URL — on the
-                  Personas page — always works without an account.
+                  图库是 Hugo Cloud 精选的助手合集，需要（免费）云端登录。从文件夹或 Git URL
+                  安装角色（角色页）始终无需账号。
                 </div>
               </div>
               <button className={BTN_ACCENT} onClick={signIn} disabled={signingIn}>
-                {signingIn ? "Check your browser…" : "Sign in"}
+                {signingIn ? "请查看浏览器…" : "登录"}
               </button>
             </div>
           ) : detailSlug ? (

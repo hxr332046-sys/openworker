@@ -31,9 +31,9 @@ import { showPersonas } from "../flags";
 // Session surfaces shown as accordions, in display order. The surfaced personas drive this list
 // (so third-party / Ops personas appear); the hardcoded set is the fallback before personas load.
 const SURFACES: { key: string; label: string; icon: IconName; cls: string }[] = [
-  { key: "cowork", label: "Coworker", icon: "diamond", cls: "ico-cowork" },
-  { key: "chat", label: "Chat", icon: "chat", cls: "ico-chat" },
-  { key: "code", label: "Code", icon: "code", cls: "ico-code" },
+  { key: "cowork", label: "助手", icon: "diamond", cls: "ico-cowork" },
+  { key: "chat", label: "聊天", icon: "chat", cls: "ico-chat" },
+  { key: "code", label: "代码", icon: "code", cls: "ico-code" },
 ];
 
 const surfaceFromPersona = (p: Persona) => ({
@@ -50,7 +50,7 @@ function AttnBadge({ n }: { n: number }) {
   return (
     <span
       className="text-[10px] font-semibold text-ink bg-faint/30 rounded-full px-1.5 leading-[15px] shrink-0"
-      title={`${n} awaiting your attention`}
+      title={`${n} 项待你处理`}
     >
       {n > 99 ? "99+" : n}
     </span>
@@ -65,7 +65,7 @@ function UnseenBadge({ n, failed }: { n: number; failed?: boolean }) {
   return (
     <span
       className="text-[10px] font-semibold text-ink bg-faint/30 rounded-full px-1.5 leading-[15px] shrink-0"
-      title={failed ? `${n} new run${n > 1 ? "s" : ""} — the latest failed` : `${n} new run${n > 1 ? "s" : ""}`}
+      title={failed ? `${n} 个新运行 —— 最新一次失败` : `${n} 个新运行`}
     >
       {n > 99 ? "99+" : n}
     </span>
@@ -77,7 +77,7 @@ function UnseenBadge({ n, failed }: { n: number; failed?: boolean }) {
 function LiveDot({ state }: { state?: "working" | "sleeping" | "idle" }) {
   if (state !== "working" && state !== "sleeping") return null;
   return state === "working" ? (
-    <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse shrink-0" title="Working now" />
+    <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse shrink-0" title="正在工作" />
   ) : (
     <span
       className="w-1.5 h-1.5 rounded-full bg-faint/60 shrink-0"
@@ -128,7 +128,7 @@ interface Props {
   onArchiveSession: (id: string, archived: boolean) => void;
   onTogglePin: (id: string, pinned: boolean) => void;
   onManage: () => void;
-  // Grouped-nav gear + New-session menu's "Manage personas…" entry points (§7).
+  // Grouped-nav gear + New-session menu's "管理角色…" entry points (§7).
   onOpenPersona: (id: string) => void;
   onManagePersonas: () => void;
   onOpenScheduled: () => void;
@@ -168,7 +168,7 @@ const compactAge = (iso?: string | null): string => {
   return `${Math.floor(days / 365)}y`;
 };
 
-// Sessions shown per group before "Show more" comes from Settings (sessions_peek, default 5).
+// Sessions shown per group before "显示更多" comes from Settings (sessions_peek, default 5).
 
 export function Sidebar(props: Props) {
   const [searchModalOpen, setSearchModalOpen] = useState(false);
@@ -283,7 +283,7 @@ export function Sidebar(props: Props) {
   // (owner call 2026-07-20). An explicit stored choice always wins.
   const defaultLayout: "flat" | "grouped" = showPersonas() ? "grouped" : "flat";
   const [layout, setLayout] = useState<"flat" | "grouped">(defaultLayout);
-  // Sessions shown per group before "Show more" — Settings ▸ Appearance ▸ Sidebar.
+  // Sessions shown per group before "显示更多" — Settings ▸ Appearance ▸ Sidebar.
   const [peek, setPeek] = useState(5);
   useEffect(() => {
     getSettings()
@@ -300,7 +300,7 @@ export function Sidebar(props: Props) {
     setLayout(next);
     setNavLayout(next).catch(() => {});
   };
-  // Chronological RECENT list: cap at RECENT_PEEK with a Show more/less toggle so the sidebar
+  // Chronological RECENT list: cap at RECENT_PEEK with a 显示更多/less toggle so the sidebar
   // doesn't grow unbounded.
   const RECENT_PEEK = 4;
   const [recentExpanded, setRecentExpanded] = useState(false);
@@ -323,7 +323,7 @@ export function Sidebar(props: Props) {
   useEffect(() => setOpenKey(props.agent), [props.agent]);
   const browseKey = openKey ?? props.agent; // the persona whose sessions the body shows
 
-  // Per-project collapse + "Show more". The active workspace's folder is open by default; toggling
+  // Per-project collapse + "显示更多". The active workspace's folder is open by default; toggling
   // any folder flips it (XOR). `projShowAll` lifts the peek cap for a given folder;
   // `personaShowAll` does the same for a (non-project) persona's flat session list.
   const [projToggled, setProjToggled] = useState<Set<string>>(new Set());
@@ -453,8 +453,8 @@ export function Sidebar(props: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <button
-          title="Session actions"
-          aria-label="Session actions"
+          title="会话操作"
+          aria-label="会话操作"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           data-testid="row-menu"
@@ -498,7 +498,7 @@ export function Sidebar(props: Props) {
                   }}
                 >
                   <Icon name="trash" size={13} className="shrink-0" />
-                  <span className="flex-1">Delete?</span>
+                  <span className="flex-1">确认删除？</span>
                 </button>
               ) : (
                 <button
@@ -508,7 +508,7 @@ export function Sidebar(props: Props) {
                   onClick={() => setConfirmDelId(s.session_id)}
                 >
                   <Icon name="trash" size={13} className="shrink-0" />
-                  <span className="flex-1">Delete</span>
+                  <span className="flex-1">删除</span>
                 </button>
               )}
             </div>
@@ -698,7 +698,7 @@ export function Sidebar(props: Props) {
     ) : null;
 
   // RECENT header with the group/filter control (§20) — the group toggle moved off the brand bar.
-  // "Group by" flips the persona accordion ↔ chronological list; "Filter by coworker" narrows to
+  // "Group by" flips the persona accordion ↔ chronological list; "按助手筛选" narrows to
   // the checked personas (none checked = all shown).
   const recentHeader = () => {
     const filterPersonaList = (personas || []).filter(
@@ -745,7 +745,7 @@ export function Sidebar(props: Props) {
                 <div className="my-1 border-t border-line" />
                 <div className="px-2 pt-1 pb-1 flex items-center justify-between">
                   <span className="text-[10.5px] uppercase tracking-[0.06em] text-faint font-semibold">
-                    Filter by coworker
+                    按助手筛选
                   </span>
                   {filterPersonas.size > 0 && (
                     <button className="text-[11px] text-accent" onClick={() => setFilterPersonas(new Set())}>
@@ -842,30 +842,30 @@ export function Sidebar(props: Props) {
   const isCurrent = (key: string) => props.agent === key; // the active session's persona
   const isExpanded = (key: string) => openKey === key; // its body is open
   // Expand ≠ switch: clicking a header only browses (toggles the accordion). The chat area
-  // changes only when a session is selected or "New session" is clicked.
+  // changes only when a session is selected or "新建会话" is clicked.
   const onHeaderClick = (key: string) => setOpenKey((k) => (k === key ? null : key));
 
-  // The expanded body for the active surface: a "New session" action, then the project-grouped
+  // The expanded body for the active surface: a "新建会话" action, then the project-grouped
   // (or flat) session list, then the archived disclosure.
   const surfaceBody = () => {
     return (
       <div className="space-y-1 px-1.5 pb-2 pt-0.5">
         {/* Body is flush inside the expanded group's fill (provided by the wrapper) so the header +
             its sessions read as one connected block — clear where a group ends and the next begins. */}
-        {/* No per-persona "New session" here — the top split button's ▾ already starts a session
+        {/* No per-persona "新建会话" here — the top split button's ▾ already starts a session
             in any persona (it was redundant + the mock's grouped cards don't have it). */}
         {workspaceSurface ? (
           <>
             {/* Codex-style Projects: a "+" header affordance, then collapsible folders whose
-                rows carry a right-aligned compact age and truncate to PROJECT_PEEK + "Show more". */}
+                rows carry a right-aligned compact age and truncate to PROJECT_PEEK + "显示更多". */}
             <div className="flex items-center justify-between px-1.5 pt-1">
               <span className="text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold">
                 Projects
               </span>
               <button
                 className="w-5 h-5 grid place-items-center rounded text-faint hover:text-ink hover:bg-panel"
-                title="New project"
-                aria-label="New project"
+                title="新建项目"
+                aria-label="新建项目"
                 onClick={() => props.onNewProject(browseKey)}
               >
                 <Icon name="folderPlus" size={14} />
@@ -924,7 +924,7 @@ export function Sidebar(props: Props) {
                               className="px-2 py-1 text-[12px] text-faint hover:text-muted"
                               onClick={() => setProjShowAll((s) => toggleSet(s, proj))}
                             >
-                              Show more ({list.length - peek})
+                              显示更多 ({list.length - peek})
                             </button>
                           )}
                         </div>
@@ -955,7 +955,7 @@ export function Sidebar(props: Props) {
                     className="px-2 py-1 text-[12px] text-faint hover:text-muted"
                     onClick={() => setPersonaShowAll((s) => toggleSet(s, browseKey))}
                   >
-                    Show more ({mine.filter(matches).length - peek})
+                    显示更多 ({mine.filter(matches).length - peek})
                   </button>
                 )}
               </>
@@ -1002,10 +1002,10 @@ export function Sidebar(props: Props) {
             <Icon name="sidebar" size={16} />
           </button>
         )}
-        <div className="brand-wordmark text-[15px]">OpenWorker<span className="beta-tag">BETA</span></div>
+        <div className="brand-wordmark text-[15px]">Hugo<span className="beta-tag">BETA</span></div>
       </div>
 
-      {/* New session: split button — primary starts the last-used persona; ▾ picks a specific one. */}
+      {/* 新建会话: split button — primary starts the last-used persona; ▾ picks a specific one. */}
       <NewSessionSplit
         personas={personas}
         current={props.agent}
@@ -1036,7 +1036,7 @@ export function Sidebar(props: Props) {
           onClick={props.onOpenScheduled}
         >
           <Icon name="clock" size={15} className="shrink-0" />
-          <span className="flex-1">Automations</span>
+          <span className="flex-1">自动化</span>
         </button>
       </div>
 
@@ -1111,7 +1111,7 @@ export function Sidebar(props: Props) {
                       onClick={() => setRecentExpanded((v) => !v)}
                     >
                       {recentExpanded
-                        ? "Show less"
+                        ? "收起"
                         : `Show ${recentSessions.length - RECENT_PEEK} more`}
                     </button>
                   )}
@@ -1139,14 +1139,14 @@ export function Sidebar(props: Props) {
                 {cloud?.signed_in ? (
                   <div
                     className="px-3 py-1.5 mb-1 text-[11px] text-faint truncate border-b border-line"
-                    title={`${accountEmail} · OpenWorker Cloud`}
+                    title={`${accountEmail} · Hugo Cloud`}
                   >
-                    {accountEmail} · OpenWorker Cloud
+                    {accountEmail} · Hugo Cloud
                   </div>
                 ) : (
                   <>
                     <div className="px-3 py-1.5 text-[11px] text-faint border-b border-line">
-                      Not signed in — one-click connections need OpenWorker Cloud
+                      Not signed in — one-click connections need Hugo Cloud
                     </div>
                     <button
                       className="w-full flex items-center gap-2.5 px-3 py-1.5 mb-1 text-[13px] text-left text-accent hover:bg-paper"
@@ -1164,33 +1164,32 @@ export function Sidebar(props: Props) {
                         });
                       }}
                     >
-                      <Icon name="plug" size={15} className="shrink-0" /> Sign in to OpenWorker
-                      Cloud
+                      <Icon name="plug" size={15} className="shrink-0" /> 登录 Hugo Cloud
                     </button>
                   </>
                 )}
                 {appMenuItem(
                   "inbox",
-                  "Inbox",
+                  "收件箱",
                   props.onOpenInbox,
                   props.inboxActive,
                   <AttnBadge n={totalAttention} />,
                 )}
-                {appMenuItem("plug", "Connectors", props.onOpenIntegrations, props.integrationsActive)}
+                {appMenuItem("plug", "连接器", props.onOpenIntegrations, props.integrationsActive)}
                 <div className="h-px bg-line my-1 mx-2" />
                 {appMenuItem(
                   "gear",
-                  "Settings",
+                  "设置",
                   props.onManage,
                   false,
                   <span className="text-[11px] text-faint">⌘ ,</span>,
                 )}
-                {appMenuItem("clock", "Automations", props.onOpenScheduled, props.scheduledActive)}
-                {appMenuItem("audit", "Activity", props.onOpenAudit, props.auditActive)}
+                {appMenuItem("clock", "自动化", props.onOpenScheduled, props.scheduledActive)}
+                {appMenuItem("audit", "活动", props.onOpenAudit, props.auditActive)}
                 {cloud?.signed_in && (
                   <>
                     <div className="h-px bg-line my-1 mx-2" />
-                    {appMenuItem("signOut", "Sign out", async () => {
+                    {appMenuItem("signOut", "退出登录", async () => {
                       await cloudLogout().catch(() => {});
                       announceCloudChanged();
                     })}
@@ -1231,7 +1230,7 @@ export function Sidebar(props: Props) {
             {cloud?.signed_in && (
               <span
                 className="w-[7px] h-[7px] rounded-full bg-ok shrink-0"
-                title="Signed in to OpenWorker Cloud"
+                title="Signed in to Hugo Cloud"
                 aria-hidden
               />
             )}
@@ -1247,9 +1246,9 @@ export function Sidebar(props: Props) {
                 data-testid="inbox-chip"
                 role="button"
                 aria-label={
-                  totalAttention > 0 ? `Inbox — ${totalAttention} items need you` : "Inbox"
+                  totalAttention > 0 ? `收件箱 — ${totalAttention} 项待处理` : "收件箱"
                 }
-                title={totalAttention > 0 ? `Inbox — ${totalAttention} items need you` : "Inbox"}
+                title={totalAttention > 0 ? `收件箱 — ${totalAttention} 项待处理` : "收件箱"}
                 onClick={(e) => {
                   // The chip goes STRAIGHT to Inbox — the menu is the row's target, not the chip's.
                   e.stopPropagation();
@@ -1315,7 +1314,7 @@ function NewSessionSplit({
           }
           onClick={() => onNew(solo && enabled.length === 1 ? enabled[0].id : current)}
         >
-          <Icon name="plus" size={15} className="shrink-0" /> New session
+          <Icon name="plus" size={15} className="shrink-0" /> 新建会话
         </button>
         {!solo && (
           <button
@@ -1366,7 +1365,7 @@ function NewSessionSplit({
                     onManage();
                   }}
                 >
-                  Manage personas…
+                  管理角色…
                 </button>
               </div>
             )}

@@ -1,6 +1,6 @@
 // PersonaView — the persona detail page (§5, mock parity). Identity header + Enable toggle, About,
 // Built-in capabilities (tools), "Connections for full benefit" (manifest `recommends`, core/optional
-// + reason + connect state), "New sessions get by default" (persona-default connection toggles), and a
+// + reason + connect state), "新建会话s get by default" (persona-default connection toggles), and a
 // defaults footer (recommended models / default mode / workspace).
 //
 // Data: fetches GET /v1/personas/{id} on mount; also fetches /v1/connectors to thread real brand
@@ -181,14 +181,14 @@ export function PersonaView({
                       {r.connected ? (
                         <span className="inline-flex items-center gap-1 text-[11.5px] text-ok shrink-0">
                           <span className="w-1.5 h-1.5 rounded-full bg-ok" />
-                          connected
+                          已连接
                         </span>
                       ) : (
                         <button
                           className={r.tier === "core" && !isMcp ? BTN_ACCENT : BTN_BORDERED}
                           onClick={onOpenIntegrations}
                         >
-                          {isMcp ? "Add" : "Connect"}
+                          {isMcp ? "添加" : "连接"}
                         </button>
                       )}
                     </div>
@@ -201,10 +201,9 @@ export function PersonaView({
           {/* persona-default connections (persona → session default) */}
           {detail.default_connections.length > 0 && (
             <section>
-              <div className={`${SEC_H} mb-1`}>New sessions get by default</div>
+              <div className={`${SEC_H} mb-1`}>新建会话默认启用</div>
               <p className="text-[12.5px] text-muted mb-2.5">
-                When you start a {shortPersonaName(detail.name, personaId)} session these are enabled
-                automatically. You can still mute any of them per session.
+                开启 {shortPersonaName(detail.name, personaId)} 会话时会自动启用这些连接。仍可按会话单独关闭。
               </p>
               <div className="space-y-1.5">
                 {detail.default_connections.map((c) => (
@@ -219,14 +218,14 @@ export function PersonaView({
                     <div className="flex-1 text-[13px] font-medium">
                       {labelFor(c.connector, byName)}
                       {!c.connected && (
-                        <span className="text-[11px] text-faint font-normal"> · connect to enable</span>
+                        <span className="text-[11px] text-faint font-normal"> · 连接后可启用</span>
                       )}
                     </div>
                     <Toggle
                       checked={c.enabled}
                       disabled={!c.connected}
                       onChange={(next) => toggleDefault(c.connector, next)}
-                      title={c.connected ? "On by default for new sessions" : "Connect this first"}
+                      title={c.connected ? "新建会话默认开启" : "请先连接"}
                     />
                   </div>
                 ))}
@@ -238,7 +237,7 @@ export function PersonaView({
           <section className="flex flex-wrap gap-x-8 gap-y-2 text-[12.5px]">
             {detail.recommended_models.length > 0 && (
               <div>
-                <span className="text-faint">Models</span> ·{" "}
+                <span className="text-faint">模型</span> ·{" "}
                 {detail.recommended_models.map((m, i) => (
                   <span key={m}>
                     <span className="font-mono">{m}</span>

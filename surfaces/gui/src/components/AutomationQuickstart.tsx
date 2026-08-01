@@ -431,9 +431,9 @@ export function AutomationQuickstart({
               data-testid="ob-cloudpane"
             >
               <span className="block text-[13px] text-ink font-medium">
-                One sign-in unlocks every one-click connection
+                一次登录即可解锁所有一键连接
               </span>
-              Connections are brokered by OpenWorker Cloud — your tokens stay on this computer.
+              连接由 Hugo Cloud 代理 — 令牌保留在本机。
               <div className="flex items-center gap-3 mt-2">
                 {signinPhase ? (
                   <>
@@ -460,7 +460,7 @@ export function AutomationQuickstart({
                     onClick={signInThenConnect}
                     data-testid="ob-cloud-signin"
                   >
-                    Sign in to OpenWorker Cloud
+                    登录 Hugo Cloud
                   </button>
                 )}
               </div>
@@ -495,7 +495,7 @@ export function AutomationQuickstart({
                     />
                   </div>
                   <p className="text-[11px] text-warnInk mt-1">
-                    The bot must be a member of the channel — invite @OpenWorker in Slack if it isn't.
+                    The bot must be a member of the channel — invite @Hugo in Slack if it isn't.
                   </p>
                 </>
               )}
@@ -525,7 +525,7 @@ export function AutomationQuickstart({
                     value={deliver}
                     options={[
                       { value: "app", label: "In the app" },
-                      { value: "slack", label: "Slack DM (connect Slack later)" },
+                      { value: "slack", label: "Slack 私信（稍后连接 Slack）" },
                     ]}
                     onChange={(v) => setDeliver(v as "app" | "slack")}
                   />

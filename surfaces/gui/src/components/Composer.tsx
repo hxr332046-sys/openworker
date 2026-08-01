@@ -21,13 +21,13 @@ import {
 // with no in-app explanation. The server still honors both — a session already in one of
 // those modes keeps working; the picker just doesn't offer them.
 const PERMISSION_OPTIONS: Option[] = [
-  { value: "discuss", label: "Discuss", description: "Chat and explore — no edits or commands" },
-  { value: "interactive", label: "Ask for approval", description: "Ask before edits and commands" },
-  { value: "auto", label: "Full access", description: "Run everything without asking" },
+  { value: "discuss", label: "仅讨论", description: "聊天与探索 —— 不编辑、不执行命令" },
+  { value: "interactive", label: "征求批准", description: "编辑与命令前先询问" },
+  { value: "auto", label: "完全访问", description: "全部执行，无需询问" },
 ];
 
 // No hardcoded model fallback: until the server supplies the list (a few seconds after a
-// cold app boot), the picker renders a disabled "Loading models…" chip. A baked-in list
+// cold app boot), the picker renders a disabled "正在加载模型…" chip. A baked-in list
 // goes stale and silently offers ids the backend never confirmed (caught 2026-07-21).
 
 // Drop the provider prefix for display (anthropic:claude-opus-4-8 → claude-opus-4-8); full id on hover.
@@ -323,7 +323,7 @@ export function Composer(props: Props) {
       dictationBusy
     )
       return;
-    // No model connected: keep the draft (don't drop it) and send the user to setup instead.
+    // 未连接模型: keep the draft (don't drop it) and send the user to setup instead.
     if (needsModel) {
       props.onConnectModel?.();
       return;
@@ -513,7 +513,7 @@ export function Composer(props: Props) {
         <textarea
           ref={textareaRef}
           className="w-full block px-3.5 pt-3.5 pb-1.5 text-[14.5px]"
-          placeholder={props.placeholder || "Ask the coworker…  (drop or paste files)"}
+          placeholder={props.placeholder || "向 Hugo 提问…（可拖放或粘贴文件）"}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
@@ -605,8 +605,8 @@ export function Composer(props: Props) {
             <button
               className="pill model-warn chip"
               onClick={() => props.onConnectModel?.()}
-              title="Connect a model"
-              aria-label="No model connected — connect a model"
+              title="连接模型"
+              aria-label="未连接模型 — connect a model"
             >
               <span className="pill-label">No model</span>
               <span className="model-warn-ico" aria-hidden>⚠</span>
@@ -620,7 +620,7 @@ export function Composer(props: Props) {
               data-testid="models-loading"
               title="Fetching the model list from the server"
             >
-              <span className="pill-label">Loading models…</span>
+              <span className="pill-label">正在加载模型…</span>
             </button>
           ))}
 
@@ -638,12 +638,12 @@ export function Composer(props: Props) {
               title={
                 dictationBusy ||
                 (dictation?.recording
-                  ? "Stop recording and transcribe"
+                  ? "停止录音并转写"
                   : voiceReady
                     ? "Start local voice dictation"
                     : "Configure Voice Input in Settings")
               }
-              aria-label={dictation?.recording ? "Stop dictation" : voiceReady ? "Start dictation" : "Configure Voice Input in Settings"}
+              aria-label={dictation?.recording ? "停止听写" : voiceReady ? "Start dictation" : "Configure Voice Input in Settings"}
               aria-disabled={!voiceReady && !dictation?.recording}
             >
               <Icon name={dictation?.recording ? "stop" : "mic"} size={16} />
@@ -665,7 +665,7 @@ export function Composer(props: Props) {
               }
               onClick={submit}
               disabled={!props.connected || !!dictation?.recording || !!dictationBusy}
-              title={needsModel ? "Connect a model to send" : undefined}
+              title={needsModel ? "连接模型 to send" : undefined}
               aria-label="Send"
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -707,7 +707,7 @@ function UsageChip({
   // Settings can hide the bar; without a known window there is nothing to fill either.
   const showBar = pct !== null && contextBar === true;
   const labelFor = (id: string) =>
-    id === "unknown" ? "Unknown model" : modelLabels?.[id] || shortModel(id);
+    id === "unknown" ? "未知模型" : modelLabels?.[id] || shortModel(id);
   // One field per line, session-summed (owner ask 2026-07-28). Values are cumulative
   // across the whole session, never just the last turn; "Input" is the fresh
   // (uncached) share — the cached share sits in the cache rows at its own price.
@@ -775,7 +775,7 @@ function UsageChip({
               </div>
             ) : null}
             <div className="text-[10.5px] uppercase tracking-[0.06em] text-faint font-semibold mb-1">
-              Session totals
+              会话合计s
             </div>
             <div className="flex flex-col gap-1.5">
               {Object.entries(usage.byModel).map(([id, t]) => (
@@ -820,7 +820,7 @@ function UsageChip({
 }
 
 // The composer's Mode menu (§22): a quiet "Mode ⌄" chip opening the five permission options with
-// the current one marked, plus — when the session supports it — the "Send approvals to Inbox"
+// the current one marked, plus — when the session supports it — the "将审批发送到收件箱"
 // toggle at the bottom (the old standalone InboxControl, folded in).
 function ModeMenu({
   mode,
@@ -887,7 +887,7 @@ function ModeMenu({
                 <div className="my-1 border-t border-line" />
                 <div className="flex items-center gap-2 px-2.5 py-1.5">
                   <span className="flex-1 min-w-0">
-                    <span className="block text-[13px] text-ink">Send approvals to Inbox</span>
+                    <span className="block text-[13px] text-ink">将审批发送到收件箱</span>
                     <span className="block text-[11px] text-faint leading-snug">
                       Approvals &amp; questions go to the Inbox; the agent keeps working.
                     </span>

@@ -180,7 +180,7 @@ export async function deleteSession(sessionId: string): Promise<{ ok: boolean; e
 
 export interface ArtifactInfo {
   path: string; // workspace-relative (the display/API identifier)
-  abs_path?: string; // absolute — what "Copy path" copies
+  abs_path?: string; // absolute — what "复制路径" copies
   name: string;
   kind: "markdown" | "html" | "image" | "code" | "text" | string;
   size: number;
@@ -469,7 +469,7 @@ export interface Connector {
   installations?: GithubInstallation[]; // GitHub only: App installations (managed relay)
 }
 
-// --- OpenWorker Cloud (optional sign-in; manual token paste always works) ---
+// --- Hugo Cloud (optional sign-in; manual token paste always works) ---
 
 export interface CloudStatus {
   signed_in: boolean;
@@ -554,7 +554,7 @@ export async function connectManaged(
   return res.json();
 }
 
-/** One-click connect for an MCP-backed connector (monday, asana, jira): the sidecar
+/** 一键连接 for an MCP-backed connector (monday, asana, jira): the sidecar
  * opens the vendor's sign-in in the browser (local OAuth, no cloud account needed);
  * poll getConnectors until the card flips to connected. */
 export async function connectMcpBacked(name: string): Promise<{ ok: boolean; error?: string }> {
@@ -692,7 +692,7 @@ export interface ModelSettings {
   // bounded per-persona cards. Defaults to "flat" (absent → flat) so the GUI is robust to an older
   // backend that hasn't shipped the field yet.
   nav_layout?: "flat" | "grouped";
-  // Sidebar: sessions shown per group before "Show more" (default 5, 1–50).
+  // Sidebar: sessions shown per group before "显示更多" (default 5, 1–50).
   sessions_peek?: number;
   // Composer: show the context-window fill bar (default FALSE; absent → the chip shows
   // the session total). The usage popover keeps both numbers regardless.
@@ -775,7 +775,7 @@ export async function setContextBar(
   return res.json();
 }
 
-/** Persist how many sessions a sidebar group shows before "Show more". */
+/** Persist how many sessions a sidebar group shows before "显示更多". */
 export async function setSessionsPeek(
   n: number,
 ): Promise<{ ok: boolean; sessions_peek?: number; error?: string }> {
@@ -1720,7 +1720,7 @@ export interface SlackMember {
 }
 
 // One channel from the workspace roster. Private channels appear only where the
-// bot is a member (Slack API constraint); is_member=false → "invite @OpenWorker" hint.
+// bot is a member (Slack API constraint); is_member=false → "invite @Hugo" hint.
 export interface SlackChannelEntry {
   id: string;
   name: string;
