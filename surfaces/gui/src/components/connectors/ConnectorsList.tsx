@@ -127,12 +127,12 @@ export function ConnectorsList({
 function statusLine(c: Connector): string {
   if (c.name === "slack" && c.mode === "relay") {
     const n = c.workspaces?.length ?? 0;
-    return `${n} workspace${n === 1 ? "" : "s"} · relay`;
+    return `${n} 个工作区 · 中继`;
   }
-  if ((c.accounts?.length ?? 0) > 1) return `${c.accounts!.length} accounts`;
-  if ((c.portals?.length ?? 0) > 1) return `${c.portals!.length} portals`;
-  if (c.auth === "none") return "Built in";
-  return c.account || "Connected";
+  if ((c.accounts?.length ?? 0) > 1) return `${c.accounts!.length} 个账号`;
+  if ((c.portals?.length ?? 0) > 1) return `${c.portals!.length} 个门户`;
+  if (c.auth === "none") return "内置";
+  return c.account || "已连接";
 }
 
 function healthChip(c: Connector, slack: SlackStatus | null) {
@@ -140,15 +140,15 @@ function healthChip(c: Connector, slack: SlackStatus | null) {
   // surface in the list, never one click deep. Named honestly per layer; we
   // never claim "Slack↔cloud down" (the desktop can't see that leg).
   if (c.name === "slack" && c.mode === "relay" && slack) {
-    if (!slack.signed_in) return <span className={CHIP_WARN}>● Sign-in needed</span>;
-    if (slack.relay.state === "offline") return <span className={CHIP_OFF}>● Offline</span>;
+    if (!slack.signed_in) return <span className={CHIP_WARN}>● 需要登录</span>;
+    if (slack.relay.state === "offline") return <span className={CHIP_OFF}>● 离线</span>;
     if (slack.relay.state === "reconnecting")
-      return <span className={CHIP_WARN}>● Reconnecting</span>;
+      return <span className={CHIP_WARN}>● 重连中</span>;
     if (Object.values(slack.teams).some((t) => !t.token_ok))
-      return <span className={CHIP_WARN}>⚠ Token</span>;
-    return <span className={CHIP_OK}>● Live</span>;
+      return <span className={CHIP_WARN}>⚠ 令牌异常</span>;
+    return <span className={CHIP_OK}>● 在线</span>;
   }
-  if (c.two_way && c.connected) return <span className={CHIP_OK}>● Live</span>;
-  return <span className={CHIP_OK}>● Ready</span>;
+  if (c.two_way && c.connected) return <span className={CHIP_OK}>● 在线</span>;
+  return <span className={CHIP_OK}>● 就绪</span>;
 }
 

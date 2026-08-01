@@ -50,7 +50,7 @@ export function DirectoryRequestCard({
           Decline
         </button>
         <button className="btn primary" disabled={!path.trim()} onClick={() => onRespond(true, path.trim(), writable)}>
-          Grant access
+          授予访问权限
         </button>
       </div>
     </div>

@@ -125,7 +125,7 @@ export function AddConnectionModal({
 
 // One-click pane for MCP-BACKED connectors (monday, asana, jira — §42): the sidecar
 // runs a fully LOCAL OAuth flow against the vendor's hosted MCP server (DCR — no
-// client secret, no broker, no OpenWorker sign-in required). Poll until the card
+// client secret, no broker, no Hugo sign-in required). Poll until the card
 // flips to connected, then close.
 function McpOneClick({ c, onConnected }: { c: Connector; onConnected: () => void }) {
   const [waiting, setWaiting] = useState(false);
@@ -152,7 +152,7 @@ function McpOneClick({ c, onConnected }: { c: Connector; onConnected: () => void
     <div className="px-5 py-4 space-y-3">
       <p className="text-[13px] text-muted">
         Opens {c.title} in your browser — sign in and approve access there. No tokens
-        typed, and no OpenWorker account needed: the sign-in runs entirely on this
+        typed, and no Hugo account needed: the sign-in runs entirely on this
         computer.
       </p>
       <button
@@ -255,7 +255,7 @@ function GithubOneClick({ c, cloud }: { c: Connector; cloud: CloudStatus | null 
   return (
     <div className="px-5 py-4 space-y-3">
       <p className="text-[13px] text-muted">
-        Opens GitHub in your browser — approve OpenWorker there. An existing @ocw-agent App
+        Opens GitHub in your browser — approve Hugo there. An existing @ocw-agent App
         installation links right up; otherwise you'll pick an account and repos. No tokens
         typed; the agent acts as ocw-agent[bot].
       </p>
@@ -351,18 +351,18 @@ function SlackManual({ onConnected }: { onConnected: () => void }) {
   return (
     <div className="px-5 py-4 space-y-3">
       <ol className="list-decimal pl-4 text-[13px] text-muted space-y-1">
-        <li>Create an app at api.slack.com/apps</li>
-        <li>Enable Socket Mode, add bot scopes, install it to your workspace</li>
-        <li>Paste both tokens</li>
+        <li>在 api.slack.com/apps 创建应用</li>
+        <li>启用 Socket Mode，添加 bot 权限，安装到工作区</li>
+        <li>粘贴两个令牌</li>
       </ol>
-      <input className={INPUT} type="password" placeholder="Bot token · xoxb-…" value={bot} spellCheck={false} onChange={(e) => setBot(e.target.value)} />
-      <input className={INPUT} type="password" placeholder="App token · xapp-…" value={app} spellCheck={false} onChange={(e) => setApp(e.target.value)} />
+      <input className={INPUT} type="password" placeholder="Bot 令牌 · xoxb-…" value={bot} spellCheck={false} onChange={(e) => setBot(e.target.value)} />
+      <input className={INPUT} type="password" placeholder="App 令牌 · xapp-…" value={app} spellCheck={false} onChange={(e) => setApp(e.target.value)} />
       <button className={PILL_LINE + " w-full !py-2"} onClick={submit} disabled={busy || !bot.trim() || !app.trim()}>
-        {busy ? "Validating…" : "Connect"}
+        {busy ? "验证中…" : "连接"}
       </button>
       {error && <div className="text-[12.5px] text-danger">{error}</div>}
       <p className="text-[12px] text-warnInk text-center">
-        One mode at a time — this pauses any relay workspaces.
+        同一时间只能一种模式 —— 这会暂停所有中继工作区。
       </p>
     </div>
   );

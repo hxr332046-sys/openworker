@@ -57,12 +57,12 @@ export function ProviderMark({ name, title, size = 32 }: { name: string; title: 
 export function relTime(epoch?: number | null): string | null {
   if (!epoch) return null;
   const secs = Math.max(0, Math.floor(Date.now() / 1000 - epoch));
-  if (secs < 90) return "just now";
+  if (secs < 90) return "刚刚";
   const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return `${mins} 分钟前`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 48) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
+  if (hrs < 48) return `${hrs} 小时前`;
+  return `${Math.floor(hrs / 24)} 天前`;
 }
 
 export interface ProviderSetupState {
@@ -156,7 +156,7 @@ export function useProviderSetup(opts?: { onSaved?: () => void }): ProviderSetup
     setVerify({ state: "testing" });
     const res = await verifyProvider(sel, fields).catch(() => ({ ok: false, error: "unreachable" }));
     if (!res.ok) {
-      setVerify({ state: "error", msg: res.error || "couldn't verify" });
+      setVerify({ state: "error", msg: res.error || "无法验证" });
       return false;
     }
     if (dirty || !info?.configured) await setProvider(sel, fields).catch(() => {});
@@ -219,17 +219,17 @@ export function useProviderSetup(opts?: { onSaved?: () => void }): ProviderSetup
       const used = o?.lastUsed ? relTime(p.last_used_at) : null;
       return (
         <span className="block text-[11.5px] text-ok font-medium truncate">
-          ✓ Connected{used ? <span className="text-muted font-normal"> · used {used}</span> : ""}
+          ✓ 已连接{used ? <span className="text-muted font-normal"> · 上次使用 {used}</span> : ""}
         </span>
       );
     }
     if (!p.needs_key)
       return (
         <span className="block text-[11.5px] text-faint truncate">
-          {keylessOk.has(p.name) ? <span className="text-ok font-medium">✓ Running</span> : "No key needed"}
+          {keylessOk.has(p.name) ? <span className="text-ok font-medium">✓ 运行中</span> : "无需密钥"}
         </span>
       );
-    return <span className="block text-[11.5px] text-faint truncate">Not set up</span>;
+    return <span className="block text-[11.5px] text-faint truncate">未配置</span>;
   };
 
   return {
@@ -325,7 +325,7 @@ export function ProviderForm({
   const fieldsAll = info?.fields || [];
   const keyed = fieldsAll.some((x) => x.secret);
   // Cloud providers declare a segmented auth-method choice; the selected method's
-  // credential fields render inside a panel with its own Test & save footer.
+  // credential fields render inside a panel with its own 测试并保存 footer.
   const choice = fieldsAll.find((f) => f.choices && f.choices.length);
   const method = choice ? ps.fields[choice.key] || choice.default || "" : "";
   const selected = choice?.choices?.find((c) => c.value === method);
@@ -361,7 +361,7 @@ export function ProviderForm({
               className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-medium text-ok bg-okSoft rounded-full px-2 py-0.5 pointer-events-none"
               data-testid={`${tp}-field-saved-${f.key}`}
             >
-              ✓ Saved
+              ✓ 已保存
             </span>
           )}
           {/* §39: state lives IN the field — no status lines below. */}
@@ -370,7 +370,7 @@ export function ProviderForm({
               className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-medium text-ok bg-okSoft rounded-full px-2 py-0.5 pointer-events-none"
               data-testid={`${tp}-saved-pill`}
             >
-              {info?.needs_key ? <>✓ Tested &amp; saved</> : <>✓ Detected</>}
+              {info?.needs_key ? <>✓ 已测试并保存</> : <>✓ 已检测到</>}
             </span>
           )}
         </div>
@@ -381,7 +381,7 @@ export function ProviderForm({
             disabled={ps.verify.state === "testing" || (!ps.secretFilled && !ps.credentialed)}
             data-testid={`${tp}-test`}
           >
-            {ps.verify.state === "testing" ? "…" : info?.needs_key ? "Test" : "Detect"}
+            {ps.verify.state === "testing" ? "…" : info?.needs_key ? "测试" : "检测"}
           </button>
         )}
       </div>
@@ -392,7 +392,7 @@ export function ProviderForm({
   return (
     <div>
       <button className="text-[12.5px] text-muted hover:text-ink" onClick={ps.backToGallery} data-testid={`${tp}-back`}>
-        ‹ All providers
+        ‹ 全部提供商
       </button>
       <div className="flex items-center gap-3 mt-3 mb-1">
         <ProviderMark name={info?.name || ""} title={info?.title || ""} size={36} />
@@ -414,7 +414,7 @@ export function ProviderForm({
 
       {/* Auth-method segmented control + the selected method's panel (owner call
           2026-07-26): one joined track, then a soft inset card holding only that
-          method's description, fields, and its own Test & save footer. */}
+          method's description, fields, and its own 测试并保存 footer. */}
       {choice && (
         <div>
           <label className={label}>{choice.label}</label>
@@ -456,7 +456,7 @@ export function ProviderForm({
               <button
                 className="mt-2.5 inline-flex items-center gap-2 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-[12px] font-mono text-ink hover:border-lineStrong"
                 onClick={() => void navigator.clipboard?.writeText(selected.command || "")}
-                title="Copy command"
+                title="复制命令"
                 data-testid={`${tp}-cmd-copy`}
               >
                 {selected.command}
@@ -467,10 +467,10 @@ export function ProviderForm({
             <div className="mt-3.5 flex items-center justify-between gap-3 border-t border-line pt-3">
               {ps.savedState ? (
                 <span className="text-[11.5px] font-medium text-ok" data-testid={`${tp}-saved-pill`}>
-                  ✓ Tested &amp; saved
+                  ✓ 已测试并保存
                 </span>
               ) : (
-                <span className="text-[11.5px] text-faint">Runs one read-only check, then saves.</span>
+                <span className="text-[11.5px] text-faint">运行一次只读检查，然后保存。</span>
               )}
               <button
                 className="shrink-0 rounded-lg border border-accent bg-accent px-4 py-1.5 text-[13px] font-medium text-white hover:brightness-105 disabled:opacity-40"
@@ -478,7 +478,7 @@ export function ProviderForm({
                 disabled={ps.verify.state === "testing"}
                 data-testid={`${tp}-test`}
               >
-                {ps.verify.state === "testing" ? "…" : <>Test &amp; save</>}
+                {ps.verify.state === "testing" ? "…" : <>测试并保存</>}
               </button>
             </div>
           </div>
@@ -487,24 +487,24 @@ export function ProviderForm({
 
       {info?.needs_key && KEY_HELP[sel] && (
         <p className="text-[11.5px] text-faint mt-2">
-          No key yet?{" "}
+          还没有密钥？{" "}
           <button
             className="text-muted underline decoration-line underline-offset-2 hover:text-ink"
             onClick={() => openExternal(KEY_HELP[sel].url)}
           >
-            Create one at {KEY_HELP[sel].label} ↗
+            在 {KEY_HELP[sel].label} 创建 ↗
           </button>{" "}
-          — takes about a minute.
+          — 约需一分钟。
         </p>
       )}
       {info && !info.needs_key && (
         <p className="text-[11.5px] text-faint mt-2">
-          No API key needed — Ollama runs models on this Mac.{" "}
+          无需 API 密钥 — Ollama 在本机运行模型。{" "}
           <button
             className="text-muted underline decoration-line underline-offset-2 hover:text-ink"
             onClick={() => openExternal("https://ollama.com/download")}
           >
-            Install Ollama ↗
+            安装 Ollama ↗
           </button>
         </p>
       )}
@@ -523,7 +523,7 @@ export function ProviderForm({
               onClick={() => ps.setShowEndpoint(true)}
               data-testid={`${tp}-endpoint-link`}
             >
-              Custom endpoint ⌄
+              自定义端点 ⌄
             </button>
           );
         return (
@@ -544,7 +544,7 @@ export function ProviderForm({
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-medium text-ok bg-okSoft rounded-full px-2 py-0.5 pointer-events-none"
                   data-testid={`${tp}-field-saved-${ep.key}`}
                 >
-                  ✓ Saved
+                  ✓ 已保存
                 </span>
               )}
             </div>

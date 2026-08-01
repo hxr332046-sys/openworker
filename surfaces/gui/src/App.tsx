@@ -70,9 +70,9 @@ const newId = () =>
   (crypto as any).randomUUID ? crypto.randomUUID().slice(0, 12) : Math.random().toString(36).slice(2, 14);
 
 const SUGGESTIONS = [
-  { ico: "⚙", text: "Run the test suite and summarize any failures." },
-  { ico: "✦", text: "Read the project and give me a 5-bullet overview." },
-  { ico: "↻", text: "Find and fix the failing build." },
+  { ico: "⚙", text: "运行测试套件并总结失败项。" },
+  { ico: "✦", text: "阅读项目并给我 5 点概览。" },
+  { ico: "↻", text: "查找并修复失败的构建。" },
 ];
 
 // Tools whose success means a new/changed file should show up under Artifacts right away.
@@ -175,7 +175,7 @@ export function App() {
   const [mode, setMode] = useState("interactive");
   const [connected, setConnected] = useState(false);
   const [running, setRunning] = useState(false);
-  // Transient "Compacting context…" indicator (OPE-27): set by the `compacting` event,
+  // Transient "正在压缩上下文…" indicator (OPE-27): set by the `compacting` event,
   // cleared by whatever the engine emits next — the summarizer call is otherwise a
   // multi-second silent stall mid-turn.
   const [compacting, setCompacting] = useState(false);
@@ -201,7 +201,7 @@ export function App() {
   const [projects, setProjects] = useState<RecentWorkspace[]>([]);
   const [sessionId, setSessionId] = useState<string>(newId());
   // Automation-run context (§ owner ask 2026-07-04): which task an open __run__ session belongs
-  // to, driving the banner + "Back to runs". Best-effort — a run session without context still
+  // to, driving the banner + "返回运行记录". Best-effort — a run session without context still
   // shows a generic banner (detected by its __run__ id).
   const [runContext, setRunContext] = useState<{ id: string; title: string } | null>(null);
   // Which automation the Automations surface opens on (set by the banner's Back link
@@ -219,7 +219,7 @@ export function App() {
     setSurface("settings");
   };
   // Whether the default model's provider is actually configured (any provider). Drives the
-  // composer's "No model connected" chip. Default true so we don't flash the chip before settings
+  // composer's "未连接模型" chip. Default true so we don't flash the chip before settings
   // load; corrected by loadSettings.
   const [modelReady, setModelReady] = useState(true);
   const [surface, setSurface] = useState<
@@ -232,7 +232,7 @@ export function App() {
     if (surface !== "scheduled") setScheduledOpenId(null);
   }, [surface]);
   // The persona whose detail page is showing (surface === "persona"); empty falls back to the
-  // active session's persona. Phase 5 wires the grouped-nav gear + "Manage personas…" entry points.
+  // active session's persona. Phase 5 wires the grouped-nav gear + "管理角色…" entry points.
   const [personaViewId, setPersonaViewId] = useState<string>("");
   // Where the persona page returns on "back": the active session, or Settings ▸ Personas when it
   // was opened from there (persona config now lives in Settings).
@@ -333,7 +333,7 @@ export function App() {
     unattendedRef.current = on;
     setUnattendedState(on);
   }, []);
-  // The Mode menu's "Send approvals to Inbox" toggle (§22 — the old InboxControl, folded in).
+  // The Mode menu's "将审批发送到收件箱" toggle (§22 — the old InboxControl, folded in).
   const toggleUnattended = async (on: boolean) => {
     await setUnattended(sessionId, on);
     markUnattended(on);
@@ -362,7 +362,7 @@ export function App() {
     return () => window.removeEventListener("coworker:open-settings", open);
   }, []);
 
-  // "Run setup again" (from Settings) re-opens the wizard.
+  // "再次运行设置" (from Settings) re-opens the wizard.
   useEffect(() => {
     const open = () => {
       setOnboarding(true);
@@ -373,7 +373,7 @@ export function App() {
 
   const sessionRef = useRef<Session | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  // A prompt to auto-send once the next session connects (used by "Run now").
+  // A prompt to auto-send once the next session connects (used by "立即运行").
   const pendingPromptRef = useRef<string | null>(null);
   // The in-flight manual run to finalize after its first turn ({taskId, runId, sessionId}).
   const activeRunRef = useRef<{ taskId: string; runId: string; sessionId: string } | null>(null);
@@ -467,7 +467,7 @@ export function App() {
           if (h.default_workspace && gatesWorkspace(agent)) setWorkspace(h.default_workspace);
           else await resumeLastOrGate();
           // The mount-time loadSettings races the sidecar boot and swallows its failure —
-          // on a cold start that left "Loading models…" stuck until the user visited
+          // on a cold start that left "正在加载模型…" stuck until the user visited
           // Settings (owner-hit 2026-07-23). Health just answered, so this one lands.
           loadSettings();
           if (!cancelled) setBooting(false);
@@ -515,7 +515,7 @@ export function App() {
       })
       .catch(() => {});
 
-  // Open Settings → Configure Models (from the composer's "No model connected" chip).
+  // Open Settings → 配置模型 (from the composer's "未连接模型" chip).
   const openModelSetup = () => openSettings("models");
 
   // Leaving the Settings page: pick up any model/surface changes for the composer (the modal used to
@@ -712,13 +712,13 @@ export function App() {
           break;
         case "turn_end":
           if (d.status === "max_iterations_exceeded")
-            setItems((p) => [...p, { kind: "notice", tone: "warn", text: "Stopped: max iterations reached." }]);
+            setItems((p) => [...p, { kind: "notice", tone: "warn", text: "已停止：达到最大迭代次数。" }]);
           break;
         case "model_changed":
           // Mid-session switch (server-applied): update the header fact and drop the
           // persisted marker into the live transcript (replay renders it from history).
           if (d.model) setModel(d.model);
-          setItems((p) => [...p, { kind: "notice", tone: "info", text: d.text || "Model switched" }]);
+          setItems((p) => [...p, { kind: "notice", tone: "info", text: d.text || "模型已切换" }]);
           break;
         case "compacting":
           setCompacting(true);
@@ -726,23 +726,23 @@ export function App() {
         case "compacted":
           // Auto-compaction marker (OPE-27): outbound-only — the transcript stays intact,
           // this divider just shows where the model's memory was summarized.
-          setItems((p) => [...p, { kind: "notice", tone: "info", text: d.text || "Context compacted" }]);
+          setItems((p) => [...p, { kind: "notice", tone: "info", text: d.text || "上下文已压缩" }]);
           break;
         case "interrupted":
           flushPartialStream();
-          setItems((p) => [...p, { kind: "notice", tone: "warn", text: "Interrupted." }]);
+          setItems((p) => [...p, { kind: "notice", tone: "warn", text: "已中断。" }]);
           break;
         case "error":
           flushPartialStream();
           setItems((p) => [
             ...p,
-            { kind: "notice", tone: "warn", text: "Error: " + (d.error || "unknown"), retriable: true },
+            { kind: "notice", tone: "warn", text: "错误：" + (d.error || "未知"), retriable: true },
           ]);
           break;
         case "input_rejected":
           setItems((p) => [
             ...p,
-            { kind: "notice", tone: "warn", text: d.error || "That message was rejected." },
+            { kind: "notice", tone: "warn", text: d.error || "该消息已被拒绝。" },
           ]);
           break;
         case "turn_done":
@@ -767,7 +767,7 @@ export function App() {
       onEvent: handleEvent,
       onOpen: () => {
         setConnected(true);
-        // Auto-send the task prompt once a "Run now" session connects.
+        // Auto-send the task prompt once a "立即运行" session connects.
         const p = pendingPromptRef.current;
         if (p) {
           pendingPromptRef.current = null;
@@ -921,7 +921,7 @@ export function App() {
     setStreaming("");
     setTodo([]);
     setRunning(false);
-    // "New session" under a browsed persona switches to it (expand≠switch: the header alone
+    // "新建会话" under a browsed persona switches to it (expand≠switch: the header alone
     // doesn't switch; this explicit action does).
     if (target !== agent) {
       setAgent(target);
@@ -950,7 +950,7 @@ export function App() {
       if (msg.type !== "automation_run_started") return;
       const d = (msg.data ?? {}) as Record<string, string>;
       setRunToast({
-        title: d.task_title || "Automation",
+        title: d.task_title || "自动化",
         sessionId: d.session_id || "",
         workspace: d.workspace || "",
         agent: d.agent || "cowork",
@@ -1062,7 +1062,7 @@ export function App() {
     setSessionId(newId());
     getRecentWorkspaces().then(setProjects).catch(() => {});
   };
-  // "New project" lives under a project-scoped persona's accordion. Switch to that persona, start a
+  // "新建项目" lives under a project-scoped persona's accordion. Switch to that persona, start a
   // fresh session with no folder yet, and open the gate in create mode — so the gate's
   // surface==="session" && gatesWorkspace(agent) guard passes even if the active session was Chat/Cowork.
   const newProject = (forAgent?: string) => {
@@ -1115,7 +1115,7 @@ export function App() {
     }
   };
 
-  // "Run now": prepare a manual run, open its session, and auto-send the task so the agent
+  // "立即运行": prepare a manual run, open its session, and auto-send the task so the agent
   // runs LIVE in the main view; finalize it in history once the first turn finishes.
   const openRunSession = (
     sessionId: string,
@@ -1155,7 +1155,7 @@ export function App() {
   const subtitleParts = [modelDisplay];
   if (isProjectScoped(personaOf(agent)) && workspace) subtitleParts.push(baseName(workspace));
   const activeInfo = sessions.find((s) => s.session_id === sessionId);
-  const activeTitle = activeInfo?.title || "New session";
+  const activeTitle = activeInfo?.title || "新会话";
 
   const desktop = isTauri();
   // Dev-only: `?overlay=1` simulates the desktop overlay layout in the browser (adds the
@@ -1179,7 +1179,7 @@ export function App() {
         {overlay && (
           <div className="titlebar-drag" data-tauri-drag-region>
             <span className="titlebar-brand brand-wordmark">
-              <Icon name="logo" size={13} className="mark" /> OpenWorker<span className="beta-tag">BETA</span>
+              <Icon name="logo" size={13} className="mark" /> Hugo<span className="beta-tag">BETA</span>
             </span>
           </div>
         )}
@@ -1188,13 +1188,13 @@ export function App() {
             <span /><span /><span />
           </div>
         )}
-        {/* The real OpenWorker mark (6-point star, same as the app/tray icon) — the old
+        {/* The real Hugo mark (6-point star, same as the app/tray icon) — the old
             ✦ text glyph was a 4-point sparkle that read as another product's logo. */}
         <div className="boot-mark">
           <Icon name="logo" size={38} />
         </div>
         <div className="boot-text">
-          {resumedExisting ? "Restoring your session…" : "Starting OpenWorker…"}
+          {resumedExisting ? "正在恢复会话…" : "正在启动 Hugo…"}
           <span className="beta-tag">BETA</span>
         </div>
       </div>
@@ -1227,10 +1227,10 @@ export function App() {
         >
           <div className="flex items-center gap-2 text-[12.5px] font-semibold">
             <span className="w-[7px] h-[7px] rounded-full bg-faint toast-pulse" />
-            Automation started
+            自动化已开始
           </div>
           <div className="text-[12.5px] text-muted mt-0.5 ml-[15px] truncate">
-            {runToast.title} · {runToast.time} run
+            {runToast.title} · {runToast.time} 运行
           </div>
           <div className="flex items-center justify-between ml-[15px] mt-1.5">
             <button
@@ -1241,12 +1241,12 @@ export function App() {
                 setRunToast(null);
               }}
             >
-              View run ›
+              查看运行 ›
             </button>
             <button
               className="text-[12px] text-faint px-0.5"
               data-testid="toast-dismiss"
-              title="Dismiss"
+              title="关闭"
               onClick={() => setRunToast(null)}
             >
               ✕
@@ -1273,8 +1273,8 @@ export function App() {
           className="nav-reveal-btn"
           onClick={toggleNav}
           onMouseEnter={() => setNavPeek(true)}
-          title="Show sidebar (⌘B)"
-          aria-label="Show sidebar"
+          title="显示侧边栏 (⌘B)"
+          aria-label="显示侧边栏"
         >
           <Icon name="sidebar" size={16} />
         </button>
@@ -1289,7 +1289,7 @@ export function App() {
               // The specialists tip: land on Settings ▸ Personas, where the Gallery link lives.
               openSettings("personas");
             } else if (next === "automations") {
-              // "Create your first automation" (§29) lands on the Automations quickstart.
+              // "创建第一个自动化" (§29) lands on the Automations quickstart.
               setSurface("scheduled");
             } else if (next === "work") {
               // "Start working" teaches by landing (§24, §32): a fresh session with the rail's
@@ -1378,24 +1378,24 @@ export function App() {
                 <button
                   className="topbar-icon-btn"
                   onClick={toggleNav}
-                  aria-label="Show sidebar"
-                  title="Show sidebar (⌘B)"
+                  aria-label="显示侧边栏"
+                  title="显示侧边栏 (⌘B)"
                 >
                   <Icon name="sidebar" size={16} />
                 </button>
                 <button
                   className="topbar-icon-btn"
                   onClick={() => startNewSession()}
-                  aria-label="New session"
-                  title="New session"
+                  aria-label="新会话"
+                  title="新会话"
                 >
                   <Icon name="plus" size={16} />
                 </button>
                 <button
                   className="topbar-icon-btn"
                   onClick={() => setSearchOpen(true)}
-                  aria-label="Search"
-                  title="Search"
+                  aria-label="搜索"
+                  title="搜索"
                 >
                   <Icon name="search" size={16} />
                 </button>
@@ -1431,10 +1431,10 @@ export function App() {
                 className="topbar-artifacts-btn"
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={() => setRailHidden(false)}
-                title="Show files this conversation produced"
+                title="显示此对话生成的文件"
               >
                 <Icon name="file" size={14} />
-                <span>Artifacts</span>
+                <span>产物</span>
                 <span className="topbar-artifacts-count">{artifactCount}</span>
               </button>
             )}
@@ -1445,8 +1445,8 @@ export function App() {
                 className="topbar-icon-btn"
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={() => setRailHidden((h) => !h)}
-                aria-label={railHidden ? "Show side panel" : "Hide side panel"}
-                title={railHidden ? "Show side panel" : "Hide side panel"}
+                aria-label={railHidden ? "显示侧栏" : "隐藏侧栏"}
+                title={railHidden ? "显示侧栏" : "隐藏侧栏"}
               >
                 <Icon name="sidebarRight" size={16} />
               </button>
@@ -1466,14 +1466,14 @@ export function App() {
               >
                 <Icon name="clock" size={14} className="text-accent shrink-0" />
                 <span className="truncate text-muted">
-                  Scheduled run
+                  定时运行
                   {runContext?.title ? (
                     <>
                       {" — "}
                       <span className="text-ink font-medium">{runContext.title}</span>
                     </>
                   ) : null}{" "}
-                  · started by an automation
+                  · 由自动化启动
                 </span>
                 <button
                   className="ml-auto shrink-0 text-accent font-medium hover:underline"
@@ -1482,7 +1482,7 @@ export function App() {
                     setSurface("scheduled");
                   }}
                 >
-                  ← Back to runs
+                  ← 返回运行列表
                 </button>
               </div>
             )}
@@ -1498,11 +1498,11 @@ export function App() {
                   <div className="hero">
                     <h1 className="greeting">
                       <span className="mark">✦</span>
-                      {agent === "chat" ? "How can I help?" : "Let's build something."}
+                      {agent === "chat" ? "有什么可以帮您？" : "一起来构建吧。"}
                     </h1>
                     {needsWorkspace(agent) && (
                       <div className="suggestions">
-                        <div className="suggest-head">Try a task</div>
+                        <div className="suggest-head">试试这些任务</div>
                         {SUGGESTIONS.map((s, i) => (
                           <div className="suggest" key={i} onClick={() => workspace && send(s.text)}>
                             <span className="ico">{s.ico}</span>
@@ -1535,7 +1535,7 @@ export function App() {
                   )}
                   {/* Compaction runs between provider turns (nothing streams during it), so
                       the transient takes over the waiting slot with a specific label. */}
-                  {running && compacting && <WaitingForAgent label="Compacting context…" />}
+                  {running && compacting && <WaitingForAgent label="正在压缩上下文…" />}
                   {running &&
                     !compacting &&
                     !reasoningStream &&
@@ -1544,7 +1544,7 @@ export function App() {
                   {streaming && streamMode(streaming, items, running) === "answer" && (
                     <div className="transcript">
                       <div className="bubble-assistant">
-                        <div className="who">assistant</div>
+                        <div className="who">助手</div>
                         <Markdown text={streaming} />
                         <span className="stream-cursor">▍</span>
                       </div>
@@ -1594,10 +1594,10 @@ export function App() {
               contextBar={contextBar}
               placeholder={
                 agent === "code"
-                  ? "Ask the coder to build, fix, or explain…  (drop or paste files)"
+                  ? "让代码助手构建、修复或解释…（可拖放或粘贴文件）"
                   : agent === "chat"
-                    ? "Ask anything…  (drop or paste files)"
-                    : "Ask the coworker…  (drop or paste files)"
+                    ? "问我任何问题…（可拖放或粘贴文件）"
+                    : "向 Hugo 提问…（可拖放或粘贴文件）"
               }
               approvalSlot={
                 // Live inline cards are for ATTENDED sessions only; when Unattended the prompt is
@@ -1709,7 +1709,7 @@ function WaitingForAgent({ label }: { label?: string }) {
     <div className="waiting-transcript">
       <div className="waiting-row" aria-live="polite">
         <span className="waiting-spinner" />
-        <span>{label || "Waiting for agent..."}</span>
+        <span>{label || "正在等待助手…"}</span>
       </div>
     </div>
   );
