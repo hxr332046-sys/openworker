@@ -59,8 +59,9 @@ class AssistantTurn:
     finish_reason: Optional[str] = None
     raw: Any = field(default=None, repr=False, compare=False)
     # The model's thinking text (DeepSeek reasoning_content, Gemini thought summaries, …).
-    # Display-only: persisted on the assistant message as the `reasoning` sidecar and shown
-    # in the GUI, but stripped before every provider call — never replayed as context.
+    # Persisted on the assistant message as the `reasoning` sidecar and shown in the GUI.
+    # Stripped from the generic outbound feed; DeepSeek tool-call turns map it back to
+    # wire `reasoning_content` in `_outbound_messages` (API hard requirement).
     reasoning: Optional[str] = None
     # Provider-private sidecars to persist on the canonical assistant message
     # (underscore-prefixed keys, e.g. `_gemini` thought signatures). Contract: the

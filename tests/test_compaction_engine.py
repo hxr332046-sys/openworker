@@ -35,7 +35,9 @@ class CompactingProvider(ProviderClient):
         if messages and "compacting an AI coworker" in str(
             messages[0].get("content", "")
         ):
-            self.summary_calls.append({"model": model, "messages": messages})
+            self.summary_calls.append(
+                {"model": model, "messages": messages, "settings": settings}
+            )
             if self.summary_fails > 0:
                 self.summary_fails -= 1
                 raise RuntimeError("summarizer down")
@@ -130,6 +132,60 @@ def test_usage_signal_triggers_between_tool_turns(tmp_path):
     assert engine._last_context_tokens is None  # reset once the view shrank
 
 
+def test_usage_signal_compacts_at_end_of_final_turn(tmp_path):
+    """Gap fix: when usage first crosses the trigger on a *final* (no-tool) turn,
+    compaction must still run before TURN_END — not wait for the next user message."""
+    provider = CompactingProvider(
+        [
+            AssistantTurn(
+                text="all done",
+                finish_reason="stop",
+                usage=TokenUsage(input=90_000, cache_read=20_000, output=10),
+            ),
+        ]
+    )
+    engine = make_engine(
+        tmp_path, provider, messages=long_history(turns=2, bulk=10), cap=400
+    )
+    events = collect(engine)
+    assert any(e.type == EventType.COMPACTED for e in events)
+    assert provider.summary_calls
+    assert engine.compaction_state is not None
+    # COMPACTED precedes TURN_END
+    types = [e.type for e in events]
+    assert types.index(EventType.COMPACTED) < types.index(EventType.TURN_END)
+
+
+def test_summarizer_timeout_unattended_auto_trims(tmp_path):
+    """A hung summarizer must not park forever — timeout → trim fallback."""
+    import time as _time
+
+    class HangingSummarizer(CompactingProvider):
+        def complete(self, *, model, messages, tools=None, **settings):
+            if messages and "compacting an AI coworker" in str(
+                messages[0].get("content", "")
+            ):
+                self.summary_calls.append({"model": model, "messages": messages})
+                _time.sleep(5)  # longer than the test timeout below
+                return AssistantTurn(text=self.summary, finish_reason="stop")
+            return self._turns.pop(0)
+
+    provider = HangingSummarizer(
+        [AssistantTurn(text="done", finish_reason="stop")]
+    )
+    engine = make_engine(tmp_path, provider, messages=long_history(), cap=400)
+    engine.compaction_settings = lambda: {
+        "cap_tokens": 400,
+        "threshold_pct": 0.8,
+        "context_window": 100_000,
+        "summarizer_timeout_seconds": 0.15,
+    }
+    events = collect(engine)
+    compacted = [e for e in events if e.type == EventType.COMPACTED]
+    assert compacted and "trimmed" in compacted[0].data["text"].lower()
+    assert engine.compaction_state is not None and engine.compaction_state.trimmed
+
+
 def test_summarizer_failure_unattended_auto_trims(tmp_path):
     provider = CompactingProvider(
         [AssistantTurn(text="done", finish_reason="stop")], summary_fails=99
@@ -140,7 +196,13 @@ def test_summarizer_failure_unattended_auto_trims(tmp_path):
     compacted = [e for e in events if e.type == EventType.COMPACTED]
     assert compacted and "trimmed" in compacted[0].data["text"].lower()
     assert engine.compaction_state is not None and engine.compaction_state.trimmed
-    assert len(provider.summary_calls) == 2  # the one unconditional retry, then trim
+    # 2 attempts at loop-start + 2 more if end-of-run still sees a full window after
+    # a 10% trim (cap is tiny in this fixture).
+    assert len(provider.summary_calls) >= 2
+    assert all(
+        c.get("settings", {}).get("reasoning_effort") == "none"
+        for c in provider.summary_calls
+    )
 
 
 def test_summarizer_failure_attended_prompts_retry_then_succeeds(tmp_path):

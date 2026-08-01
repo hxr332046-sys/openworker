@@ -27,7 +27,19 @@ export default defineConfig(({ command }) => {
   return {
     base: "./",
     plugins: [react()],
-    server: { port: 1420, strictPort: true },
+    server: {
+      port: 1430,
+      strictPort: true,
+      // Cargo locks files under src-tauri/target while linking; Vite watching them
+      // crashes with EBUSY on Windows and kills tauri's beforeDevCommand.
+      watch: {
+        ignored: [
+          "**/src-tauri/**",
+          "**/target/**",
+          path.resolve(__dirname, "src-tauri"),
+        ],
+      },
+    },
     define: { __COWORKER_DEV_TOKEN__: JSON.stringify(devToken) },
     // Tauri CLI looks for these; harmless for the browser build.
     clearScreen: false,

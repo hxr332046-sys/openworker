@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, AsyncIterator, Awaitable, Callable, Optional
+
+_log = logging.getLogger("coworker.compaction")
 
 from . import compaction as _compaction
 from .events import Event, EventType
@@ -315,13 +318,8 @@ class TurnEngine:
             # turn's first call. Deliberately no "wrap up" warning to the model. The
             # COMPACTING signal precedes the (multi-second) summarizer call so surfaces
             # can show progress instead of a silent stall.
-            notice = None
-            if self._compaction_due():
-                yield Event(EventType.COMPACTING, {})
-                notice = await self._compact_now()
-            if notice:
-                self._append_notice("compacted", notice)
-                yield Event(EventType.COMPACTED, {"text": notice})
+            async for event in self._emit_compaction_if_due():
+                yield event
 
             turn: Optional[AssistantTurn] = None
             streamed: list[str] = []
@@ -404,6 +402,12 @@ class TurnEngine:
                 if self._steering:
                     self._inject_steering()
                     continue
+                # End-of-run compaction (OPE-27 gap fix): usage often crosses the
+                # trigger on the *final* assistant turn (no more tool iterations).
+                # Without this, the next user message inherits a near-full window and
+                # pays for summarization on the critical path — or hangs there.
+                async for event in self._emit_compaction_if_due():
+                    yield event
                 yield Event(
                     EventType.TURN_END,
                     {"status": "completed", "iterations": iterations},
@@ -449,12 +453,27 @@ class TurnEngine:
             cap_tokens=int(cfg["cap_tokens"]),
         )
 
+    async def _emit_compaction_if_due(self) -> AsyncIterator[Event]:
+        """Shared COMPACTING → compact → COMPACTED sequence used at loop-start and
+        end-of-run. Yields zero events when the trigger is not crossed."""
+        if not self._compaction_due():
+            return
+        yield Event(EventType.COMPACTING, {})
+        notice = await self._compact_now()
+        if notice:
+            self._append_notice("compacted", notice)
+            yield Event(EventType.COMPACTED, {"text": notice})
+
     async def _compact_now(self, *, force: bool = False) -> Optional[str]:
         """Run the compaction policy. Callers gate on `_compaction_due()` (or `force`,
         the overflow path). Returns the user-facing notice text when the outbound view
         changed, else None. Failure policy per spec: retry once (both modes); attended →
         Retry / Trim prompt; unattended → auto-trim and continue (never park a run on
-        bookkeeping)."""
+        bookkeeping).
+
+        Each summarizer attempt is bounded by ``SUMMARIZER_TIMEOUT_SECONDS`` so a hung
+        provider cannot freeze the agent on the COMPACTING signal forever.
+        """
         cfg = self._compaction_config()
         pct = float(cfg["threshold_pct"])
         cap = int(cfg["cap_tokens"])
@@ -464,6 +483,10 @@ class TurnEngine:
             * _compaction.trigger_tokens(window, threshold_pct=pct, cap_tokens=cap)
         )
         model = str(cfg.get("model") or "") or self.model
+        timeout = float(
+            cfg.get("summarizer_timeout_seconds")
+            or _compaction.SUMMARIZER_TIMEOUT_SECONDS
+        )
 
         def _build() -> Optional[_compaction.CompactionState]:
             return _compaction.build_state(
@@ -478,11 +501,21 @@ class TurnEngine:
         failed = False
         for _attempt in range(2):  # first try + the unconditional single retry
             try:
-                state = await asyncio.to_thread(_build)
+                state = await asyncio.wait_for(
+                    asyncio.to_thread(_build), timeout=timeout
+                )
                 failed = False
                 break
-            except Exception:
+            except asyncio.TimeoutError:
                 failed = True
+                _log.warning(
+                    "compaction summarizer timed out after %.0fs (model=%s)",
+                    timeout,
+                    model,
+                )
+            except Exception as exc:
+                failed = True
+                _log.warning("compaction summarizer failed: %s", exc)
         if failed and self.question_asker is not None and self.is_attended and self.is_attended():
             while True:
                 answer = await self._interruptible(
@@ -503,10 +536,13 @@ class TurnEngine:
                 if not answer or answer.get("answer") != "Retry":
                     break
                 try:
-                    state = await asyncio.to_thread(_build)
+                    state = await asyncio.wait_for(
+                        asyncio.to_thread(_build), timeout=timeout
+                    )
                     failed = False
                     break
-                except Exception:
+                except (asyncio.TimeoutError, Exception) as exc:
+                    _log.warning("compaction retry failed: %s", exc)
                     continue
         if state is not None:
             self.compaction_state = state
@@ -1020,6 +1056,10 @@ class TurnEngine:
         provider yields a non-empty string, an ephemeral `<system-context>` block is appended to the
         last user message. Never mutates `self.messages`, so neither the strip nor the block is
         persisted/replayed.
+
+        DeepSeek exception: assistant turns that both thought and issued tool_calls must
+        replay thinking as wire ``reasoning_content`` (official thinking+tools contract);
+        the display ``reasoning`` key itself stays stripped.
         """
         # Strip the display-only sidecars — `source` (connector cards), `_display`
         # (e.g. filter-hidden counts), `ts` (append-time timestamps), `reasoning`
@@ -1033,15 +1073,27 @@ class TurnEngine:
         source_messages = _compaction.apply_to_outbound(
             self.messages, self.compaction_state
         )
-        out = [
-            (
+        replay_rc = _replays_reasoning_content(self.model)
+        out: list[dict[str, Any]] = []
+        for msg in source_messages:
+            if msg.get("role") == "notice":
+                continue
+            cleaned = (
                 {k: v for k, v in msg.items() if k not in _SIDECARS}
                 if any(s in msg for s in _SIDECARS)
                 else msg
             )
-            for msg in source_messages
-            if msg.get("role") != "notice"
-        ]
+            # DeepSeek V4: tool-call assistant turns must echo reasoning_content or the
+            # next request can 400 / break the thinking chain.
+            if (
+                replay_rc
+                and cleaned.get("role") == "assistant"
+                and cleaned.get("tool_calls")
+                and isinstance(msg.get("reasoning"), str)
+                and msg["reasoning"]
+            ):
+                cleaned = {**cleaned, "reasoning_content": msg["reasoning"]}
+            out.append(cleaned)
         # PDF attachments (stored as `file` parts) are adapted to the ACTIVE model right
         # here — never in the persisted history — so a mid-session model switch always
         # re-decides: native PDF models get the real document, the rest get the local
@@ -1137,8 +1189,8 @@ def _assistant_message(turn: AssistantTurn, model: Optional[str] = None) -> dict
         # per-model rollups survive mid-session model switches.
         message["usage"] = {"model": model, **turn.usage.as_dict()}
     if turn.reasoning:
-        # Display-only thinking text — rendered by the GUI, stripped for every provider
-        # (`_outbound_messages`); provider-private replay blocks go via `extras` instead.
+        # GUI thinking text. Stripped as a sidecar for most providers; DeepSeek tool-call
+        # turns map it to wire `reasoning_content` in `_outbound_messages`.
         message["reasoning"] = turn.reasoning
     if turn.extras:
         # Provider-private sidecars (e.g. `_gemini` thought signatures) persist with the
@@ -1164,6 +1216,12 @@ def _tool_result_message(tool_call: ToolCall, result: Any) -> dict[str, Any]:
         "content": content,
         "ts": time.time(),
     }
+
+
+def _replays_reasoning_content(model: str) -> bool:
+    """True for DeepSeek V4 (direct or reseller) — thinking+tools must echo reasoning_content."""
+    name = (model or "").split(":", 1)[-1].lower()
+    return "deepseek" in name
 
 
 def _tool_error_message(tool_call: ToolCall, reason: str) -> dict[str, Any]:

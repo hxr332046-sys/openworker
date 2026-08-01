@@ -6,3 +6,9 @@ __pycache__/
 build/
 dist/
 .coverage
+
+# local TS/Vite emit
+*.tsbuildinfo
+surfaces/gui/vite.config.js
+surfaces/gui/vite.config.d.ts
+
