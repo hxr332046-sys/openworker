@@ -12,6 +12,25 @@ import type { ConnectorVisual } from "./ConnectorIcon";
 
 export type ConnectorMap = Record<string, Connector>;
 
+/** UI display titles for built-in connectors (API titles stay English for protocol compat). */
+const TITLE_ZH: Record<string, string> = {
+  browser: "浏览器",
+  filesystem: "文件系统",
+  shell: "终端",
+  gmail: "Gmail",
+  google_calendar: "Google 日历",
+  slack: "Slack",
+  github: "GitHub",
+  hubspot: "HubSpot",
+  notion: "Notion",
+  outlook: "Outlook",
+  attio: "Attio",
+};
+
+function displayTitle(ref: string, apiTitle?: string): string {
+  return TITLE_ZH[ref] || apiTitle || humanize(ref);
+}
+
 /** Index a `/v1/connectors` list by connector id (`name`) for O(1) lookup. */
 export function indexConnectors(list: Connector[]): ConnectorMap {
   const map: ConnectorMap = {};
@@ -27,7 +46,7 @@ export function humanize(ref: string): string {
 
 /** Display label for a ref — the descriptor title when known, else a humanized id. */
 export function labelFor(ref: string, byName: ConnectorMap): string {
-  return byName[ref]?.title || humanize(ref);
+  return displayTitle(ref, byName[ref]?.title);
 }
 
 /**
@@ -37,7 +56,10 @@ export function labelFor(ref: string, byName: ConnectorMap): string {
  */
 export function visualFor(ref: string, kind: string, byName: ConnectorMap): ConnectorVisual {
   const c = byName[ref];
-  if (c) return { logo: c.logo || ref, brand_color: c.brand_color, title: c.title, label: c.title };
+  if (c) {
+    const title = displayTitle(ref, c.title);
+    return { logo: c.logo || ref, brand_color: c.brand_color, title, label: title };
+  }
   if (kind === "mcp") return { logo: "mcp", label: humanize(ref) };
-  return { logo: ref, label: humanize(ref) };
+  return { logo: ref, label: displayTitle(ref) };
 }

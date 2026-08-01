@@ -155,8 +155,7 @@ export function ScheduledView({ onOpenRun, onRunNow, initialOpenId }: Props) {
       {empty ? (
         !showForm && (
           <div className={CARD + " p-4 text-[12.5px] text-muted"}>
-            No scheduled tasks yet — use a template above, click <strong>+ New automation</strong>,
-            or just ask Hugo in a session.
+            还没有定时任务 —— 可用上方模板，点击 <strong>+ 新建自动化</strong>，或在会话里直接让 Hugo 创建。
           </div>
         )
       ) : (
