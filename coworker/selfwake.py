@@ -26,6 +26,10 @@ STATE_PENDING = "pending"
 STATE_DUE = "due"
 STATE_FIRED = "fired"
 
+# Blind multi-minute sleep_for was flooding sessions with stacked timer wakes (c0d81:
+# 17× sleep + 17 wake user-messages). Cap duration; prefer wake_on(job_id) for long waits.
+MAX_SLEEP_FOR_SECONDS = 60
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -64,6 +68,22 @@ class WakeStore:
             json.dumps({"wakes": [asdict(w) for w in self._wakes.values()]}, indent=2),
             encoding="utf-8",
         )
+
+    def cancel_pending_timers(self, session_id: str) -> int:
+        """Mark pending/due timer wakes for ``session_id`` as fired. Returns how many cleared."""
+        n = 0
+        with self._lock:
+            for w in self._wakes.values():
+                if (
+                    w.session_id == session_id
+                    and w.kind == KIND_TIMER
+                    and w.state in (STATE_PENDING, STATE_DUE)
+                ):
+                    w.state = STATE_FIRED
+                    n += 1
+            if n:
+                self._save()
+        return n
 
     def add_timer(self, session_id: str, fire_at: datetime, *, note: str = "") -> Wake:
         w = Wake(
@@ -156,23 +176,55 @@ def selfwake_tools(store: WakeStore, session_id: str) -> list:
     """Tools an agent calls to schedule its own resumption."""
 
     def sleep_for(seconds: int, note: str = "") -> dict:
-        """Suspend and wake this session after `seconds`. Use for polling/waiting without
-        burning context while idle."""
-        w = store.add_timer(
-            session_id, _now() + timedelta(seconds=int(seconds)), note=note
-        )
-        return {"ok": True, "wake_id": w.id, "fire_at": w.fire_at}
+        """Suspend and wake this session after `seconds` (clamped to 60).
+
+        Prefer `wake_on(job_id)` when waiting on a background shell task (`bg-*`).
+        Each call cancels any previous pending timer for this session so timers do not stack.
+        """
+        requested = max(1, int(seconds or 1))
+        sec = min(requested, MAX_SLEEP_FOR_SECONDS)
+        cancelled = store.cancel_pending_timers(session_id)
+        w = store.add_timer(session_id, _now() + timedelta(seconds=sec), note=note)
+        out: dict = {
+            "ok": True,
+            "wake_id": w.id,
+            "fire_at": w.fire_at,
+            "seconds": sec,
+        }
+        if cancelled:
+            out["cancelled_prior_timers"] = cancelled
+        if requested > MAX_SLEEP_FOR_SECONDS:
+            out["clamped_from"] = requested
+            out["hint"] = (
+                "sleep_for max is 60s. For longer waits on a background job, use "
+                "wake_on(job_id) (from run_shell run_in_background) instead of stacking sleeps."
+            )
+        return out
 
     def sleep_until(when_iso: str, note: str = "") -> dict:
-        """Suspend and wake this session at an ISO-8601 timestamp."""
+        """Suspend and wake this session at an ISO-8601 timestamp.
+
+        Cancels previous pending timers for this session. Prefer wake_on(job_id) for job waits.
+        """
         when = datetime.fromisoformat(when_iso)
         if when.tzinfo is None:
             when = when.replace(tzinfo=timezone.utc)
+        # Cap far-future sleep_until the same way as sleep_for (relative).
+        now = _now()
+        if when > now + timedelta(seconds=MAX_SLEEP_FOR_SECONDS):
+            when = now + timedelta(seconds=MAX_SLEEP_FOR_SECONDS)
+        cancelled = store.cancel_pending_timers(session_id)
         w = store.add_timer(session_id, when, note=note)
-        return {"ok": True, "wake_id": w.id, "fire_at": w.fire_at}
+        out: dict = {"ok": True, "wake_id": w.id, "fire_at": w.fire_at}
+        if cancelled:
+            out["cancelled_prior_timers"] = cancelled
+        return out
 
     def wake_on(job_id: str, note: str = "") -> dict:
-        """Suspend and wake this session when a backgrounded job (`job_id`) completes."""
+        """Suspend and wake this session when a backgrounded job (`job_id`) completes.
+
+        Preferred over sleep_for when waiting on `run_shell(..., run_in_background=True)`.
+        """
         w = store.add_completion(session_id, job_id, note=note)
         return {"ok": True, "wake_id": w.id, "job_id": job_id}
 

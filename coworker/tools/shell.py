@@ -320,7 +320,10 @@ class LocalExecutor(Executor):
             "task_id": task_id,
             "command": command,
             "status": "running",
-            "note": "use shell_task_output to read its output, shell_task_kill to stop it",
+            "note": (
+                "use shell_task_output to read output, shell_task_kill to stop it; "
+                "to wait until it finishes prefer wake_on(job_id=this task_id) over sleep_for"
+            ),
         }
 
     def background_output(self, task_id: str) -> dict[str, Any]:

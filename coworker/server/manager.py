@@ -3068,18 +3068,25 @@ class SessionManager:
     @staticmethod
     def _wake_message(wake) -> str:
         note = f" (note: {wake.note})" if getattr(wake, "note", "") else ""
+        # Progress nudge: c0d81 flooded context with bare "continue" wakes then rewrote
+        # Playwright scripts instead of polling bg tasks / using browser_* tools.
+        progress = (
+            " First call shell_task_output on any running bg-* tasks. "
+            "For live-page upload/click, prefer browser_open_url / browser_upload_file / "
+            "browser_click over writing a new Playwright script."
+        )
         if wake.kind == "completion":
             return (
                 f"⏰ Wake — the job `{wake.job_id}` you were waiting on has completed{note}. "
-                "Continue where you left off."
+                f"Continue where you left off.{progress}"
             )
         if wake.kind == "event":
             return (
                 f"⏰ Wake — the event `{wake.event_key}` you were waiting on has fired{note}. "
-                "Continue where you left off."
+                f"Continue where you left off.{progress}"
             )
         return (
-            f"⏰ Wake — the timer you set has fired{note}. Continue where you left off."
+            f"⏰ Wake — the timer you set has fired{note}. Continue where you left off.{progress}"
         )
 
     async def _run_scheduled_task(self, task, trigger: str) -> TaskRun:
