@@ -18,10 +18,12 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-# Trigger: min(threshold_pct × context_window, cap_tokens). The cap exists so 1M-context
-# models compact early — quality and latency degrade well before the nominal limit.
+# Trigger: min(threshold_pct × context_window, cap_tokens). The cap is the *working*
+# sweet spot: 1M-context models must compact early — agent quality/latency degrade
+# well before the nominal window (lost-in-the-middle, tool-noise dilution). Matrix
+# may honestly declare 1M; this cap, not the matrix, bounds how fat outbound gets.
 DEFAULT_THRESHOLD_PCT = 0.8
-DEFAULT_CAP_TOKENS = 250_000
+DEFAULT_CAP_TOKENS = 180_000
 # Models without a verified context_window entry in the matrix.
 DEFAULT_CONTEXT_WINDOW = 128_000
 # The newest slice kept verbatim, as a fraction of the trigger (a token budget, not a
@@ -29,6 +31,10 @@ DEFAULT_CONTEXT_WINDOW = 128_000
 KEEP_RECENT_FRACTION = 0.25
 # The summarizer call itself: tools off, modest ceiling.
 SUMMARY_MAX_TOKENS = 3_000
+# Hard ceiling for the blocking summarizer round-trip. Without this, a hung provider
+# (or a thinking-mode model chewing a huge span) parks the whole agent loop on
+# "compacting…" forever — the failure/trim policy never runs.
+SUMMARIZER_TIMEOUT_SECONDS = 90.0
 # Per-message clip when rendering the span for the summarizer; tool results are the
 # first casualty (huge and mostly stale — a file read 40 turns ago is better re-read).
 _SPAN_TOOL_RESULT_CLIP = 400
@@ -199,21 +205,61 @@ def _iter_tool_calls(span: list[dict[str, Any]]):
             yield str(fn.get("name") or ""), args, results.get(tc.get("id"))
 
 
-def _result_status(result: Any) -> str:
+def _parse_tool_result(result: Any) -> dict[str, Any]:
+    if isinstance(result, dict):
+        return result
     if not isinstance(result, str):
-        return ""
+        return {}
     try:
         parsed = json.loads(result)
     except (ValueError, TypeError):
-        return ""
-    if not isinstance(parsed, dict):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _result_status(result: Any) -> str:
+    parsed = _parse_tool_result(result)
+    if not parsed:
         return ""
     if parsed.get("error"):
         return "error"
+    if parsed.get("timed_out"):
+        return "timed_out"
     if "exit_code" in parsed:
         code = parsed.get("exit_code")
         return "ok" if code in (0, "0") else f"exit {code}"
     return ""
+
+
+def _error_snippet(result: Any, *, limit: int = 180) -> str:
+    """Short failure text that must survive compaction without relying on the summarizer."""
+    parsed = _parse_tool_result(result)
+    if not parsed:
+        return ""
+    bits: list[str] = []
+    err = parsed.get("error") or parsed.get("message")
+    if err:
+        bits.append(str(err))
+    if parsed.get("timed_out"):
+        bits.append("timed_out")
+    if parsed.get("interrupt_reason"):
+        bits.append(f"interrupt={parsed['interrupt_reason']}")
+    if parsed.get("shell_respawned"):
+        bits.append("shell_respawned")
+    if "exit_code" in parsed and parsed.get("exit_code") not in (0, "0", None):
+        bits.append(f"exit_code={parsed.get('exit_code')}")
+    out = parsed.get("output") or parsed.get("details") or ""
+    if out and (
+        parsed.get("error")
+        or parsed.get("timed_out")
+        or parsed.get("exit_code") not in (0, "0", None, "")
+    ):
+        # Prefer the start of stderr/output — syntax errors usually land there.
+        head = " ".join(str(out).split())[:120]
+        if head:
+            bits.append(head)
+    text = " | ".join(bits)
+    return text[: limit - 1] + "…" if len(text) > limit else text
 
 
 def extract_working_state(span: list[dict[str, Any]]) -> str:
@@ -223,6 +269,7 @@ def extract_working_state(span: list[dict[str, Any]]) -> str:
     commands: list[str] = []
     artifacts: list[str] = []
     tools: list[str] = []
+    failures: list[str] = []
     for name, args, result in _iter_tool_calls(span):
         if name and name not in tools:
             tools.append(name)
@@ -238,6 +285,10 @@ def extract_working_state(span: list[dict[str, Any]]) -> str:
             location = args.get("url") or args.get("path") or args.get("title")
             if location:
                 artifacts.append(str(location))
+        snippet = _error_snippet(result)
+        status = _result_status(result)
+        if snippet and status and status != "ok":
+            failures.append(f"{name or 'tool'}: {snippet}")
 
     def _dedupe_recent_first(items: list[str], limit: int) -> list[str]:
         seen: list[str] = []
@@ -257,6 +308,10 @@ def extract_working_state(span: list[dict[str, Any]]) -> str:
     if recent_cmds:
         lines.append("Recent shell commands:")
         lines += [f"- {c}" for c in recent_cmds]
+    recent_fail = _dedupe_recent_first(failures, 8)
+    if recent_fail:
+        lines.append("Tool errors (keep these — do not re-hit blindly):")
+        lines += [f"- {f}" for f in recent_fail]
     made = _dedupe_recent_first(artifacts, 10)
     if made:
         lines.append("Artifacts produced:")
@@ -347,9 +402,14 @@ def _render_span(span: list[dict[str, Any]], *, budget_chars: int = _SPAN_BUDGET
             continue
         if role == "tool":
             text = _text_of(msg.get("content"))
-            text = " ".join(text.split())
-            if len(text) > _SPAN_TOOL_RESULT_CLIP:
-                text = text[: _SPAN_TOOL_RESULT_CLIP - 1] + "…"
+            # Prefer a structured failure snip so Errors-and-fixes survive the hard clip.
+            snip = _error_snippet(text, limit=_SPAN_TOOL_RESULT_CLIP)
+            if snip:
+                text = snip
+            else:
+                text = " ".join(text.split())
+                if len(text) > _SPAN_TOOL_RESULT_CLIP:
+                    text = text[: _SPAN_TOOL_RESULT_CLIP - 1] + "…"
             lines.append(f"[tool result] {text}")
             continue
         text = _text_of(msg.get("content"))
@@ -398,12 +458,19 @@ def summarize_span(
 ) -> str:
     """One summarizer round-trip (blocking — the engine runs it off-loop). Tools are
     disabled; the Settings model override is just a different `model` id. Raises on
-    provider failure or an empty summary — the caller owns the retry/trim policy."""
+    provider failure or an empty summary — the caller owns the retry/trim policy.
+
+    Always pins ``reasoning_effort="none"`` so thinking-mode providers (DeepSeek V4
+    Flash with max effort, etc.) do not spend minutes "thinking" about a bookkeeping
+    summary — that was observed to hang real sessions past the compaction trigger.
+    """
     turn = provider.complete(
         model=model,
         messages=summarizer_messages(span, prior_summary=prior_summary),
         tools=None,
         max_tokens=max_tokens,
+        # Bookkeeping call: never ride the session's thinking / max-effort defaults.
+        reasoning_effort="none",
     )
     text = (getattr(turn, "text", None) or "").strip()
     if not text:

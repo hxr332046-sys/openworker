@@ -73,12 +73,28 @@ def test_large_output_truncated_keeps_tail(tmp_path):
     try:
         result = ex.run(PRINT_1000)
         assert result["truncated"] is True
+        assert result["kept"] == "tail"
+        assert result["omitted_chars"] > 0
+        assert result["shell"] in ("powershell", "bash")
         assert len(result["output"]) <= 200
         # the END survives (where test/build verdicts live), the head is dropped
         assert "line1000" in result["output"]
         assert "line1\n" not in result["output"]
     finally:
         ex.close()
+
+
+def test_run_shell_schema_declares_dialect():
+    from coworker.tools.shell import _RUN_SHELL_SCHEMA
+
+    desc = _RUN_SHELL_SCHEMA["function"]["description"]
+    cmd_desc = _RUN_SHELL_SCHEMA["function"]["parameters"]["properties"]["command"][
+        "description"
+    ]
+    if _WIN:
+        assert "PowerShell" in desc and "PowerShell" in cmd_desc
+    else:
+        assert "bash" in desc.lower() and "bash" in cmd_desc.lower()
 
 
 def test_shell_tool_integration(executor, tmp_path):

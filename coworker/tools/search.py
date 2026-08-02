@@ -12,9 +12,11 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 import aisuite as ai
+
+from ..roots import path_out_of_roots_error, path_under_roots
 
 # Per-OS application data directories. These are not build noise: on macOS 14+ merely
 # *descending* into ~/Library/Application Support (other apps' containers) trips the App
@@ -28,6 +30,7 @@ OS_DATA_DIRS = {
     "Application Data",  # Windows (legacy junction)
 }
 
+# Build/dependency noise — safe as ripgrep `--glob` exclusions AND Python-walk skips.
 _IGNORE_DIRS = {
     ".git",
     "node_modules",
@@ -42,7 +45,9 @@ _IGNORE_DIRS = {
     ".pytest_cache",
     ".ruff_cache",
     ".idea",
-} | OS_DATA_DIRS
+}
+# OS data dirs are walk-only: a ripgrep `!**/AppData/**` glob would also blank out
+# workspaces under `%LOCALAPPDATA%\Temp` (pytest's default), which is not the intent.
 
 _SCHEMA = {
     "type": "function",
@@ -79,8 +84,15 @@ _SCHEMA = {
 }
 
 
-def search_tools(workspace: str) -> list:
-    root = Path(workspace).resolve()
+def search_tools(workspace: str, roots: Optional[Iterable[Any]] = None) -> list:
+    """Grep scoped to the primary workspace, or to every authorized root when provided."""
+    primary = Path(workspace).resolve()
+    root_paths: list[Path] = [primary]
+    if roots:
+        for r in roots:
+            p = Path(getattr(r, "path", r)).expanduser().resolve()
+            if p not in root_paths:
+                root_paths.append(p)
 
     def grep(
         pattern: str,
@@ -90,11 +102,15 @@ def search_tools(workspace: str) -> list:
     ) -> dict[str, Any]:
         n = max_results if isinstance(max_results, int) and max_results > 0 else 100
         n = min(n, 1000)
-        base = (root / (path or ".")).resolve()
-        try:
-            base.relative_to(root)  # keep searches inside the workspace
-        except ValueError:
-            return {"error": "path escapes the workspace"}
+        raw = path or "."
+        candidate = Path(raw)
+        base = (
+            candidate.resolve()
+            if candidate.is_absolute()
+            else (primary / raw).resolve()
+        )
+        if not path_under_roots(base, root_paths):
+            return path_out_of_roots_error()
 
         rg = shutil.which("rg")
         if rg:
@@ -117,14 +133,21 @@ def search_tools(workspace: str) -> list:
                 cmd += ["--glob", f"!**/{ignored}/**"]
             cmd.append(str(base))
             try:
-                out = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+                out = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=30,
+                )
             except Exception as exc:
                 return {"error": f"grep failed: {exc}"}
             if out.returncode not in (0, 1):  # 1 = no matches
                 return {"error": (out.stderr or "ripgrep error").strip()[:300]}
-            return {"engine": "ripgrep", **_parse_rg(out.stdout, root, n)}
+            return {"engine": "ripgrep", **_parse_rg(out.stdout, primary, n)}
 
-        return {"engine": "python", **_py_grep(root, base, pattern, glob, n)}
+        return {"engine": "python", **_py_grep(primary, base, pattern, glob, n)}
 
     grep.__name__ = "grep"
     grep.__doc__ = _SCHEMA["function"]["description"]
@@ -146,19 +169,24 @@ def _rel(path: str, root: Path) -> str:
         return path
 
 
+_RG_LINE = re.compile(r"^(.*?):(\d+):(.*)$")
+
+
 def _parse_rg(stdout: str, root: Path, n: int) -> dict[str, Any]:
     matches: list[dict[str, Any]] = []
     for line in stdout.splitlines():
-        parts = line.split(":", 2)
-        if len(parts) == 3:
-            f, ln, txt = parts
-            matches.append(
-                {
-                    "file": _rel(f, root),
-                    "line": int(ln) if ln.isdigit() else 0,
-                    "text": txt[:300],
-                }
-            )
+        # Do NOT split on the first ':' — Windows paths are `C:\foo\bar.py:12:text`.
+        m = _RG_LINE.match(line)
+        if not m:
+            continue
+        f, ln, txt = m.group(1), m.group(2), m.group(3)
+        matches.append(
+            {
+                "file": _rel(f, root),
+                "line": int(ln),
+                "text": txt[:300],
+            }
+        )
         if len(matches) >= n:
             break
     return {"count": len(matches), "matches": matches}
@@ -172,8 +200,9 @@ def _py_grep(
     except re.error as exc:
         return {"error": f"invalid regex: {exc}", "count": 0, "matches": []}
     matches: list[dict[str, Any]] = []
+    walk_skip = _IGNORE_DIRS | OS_DATA_DIRS
     for dirpath, dirs, files in os.walk(base):
-        dirs[:] = [d for d in dirs if d not in _IGNORE_DIRS]
+        dirs[:] = [d for d in dirs if d not in walk_skip]
         for fn in files:
             if glob and not fnmatch.fnmatch(fn, glob):
                 continue

@@ -59,9 +59,18 @@ def environment_context(workspace: str | Path) -> str:
     ws = Path(workspace).expanduser().resolve()
     mac = _platform.mac_ver()[0]
     os_name = f"macOS {mac}" if mac else f"{_platform.system()} {_platform.release()}"
+    if sys.platform == "win32":
+        shell_line = (
+            "Shell: Windows PowerShell (powershell.exe -Command - REPL). "
+            "Use PowerShell syntax — not bash. Prefer `;` over `&&`, `$env:NAME` over "
+            "`export`, `curl.exe` over the `curl` alias. Quote paths that contain spaces."
+        )
+    else:
+        shell_line = "Shell: /bin/bash (persistent REPL). Quote paths that contain spaces."
     lines = [
         f"Workspace: {ws}",
         f"Platform: {sys.platform} ({os_name})",
+        shell_line,
         f"Today's date: {date.today().isoformat()}",
         *_git_snapshot(ws),
     ]

@@ -13,6 +13,8 @@ from typing import Any
 
 import aisuite as ai
 
+from ..roots import path_out_of_roots_error
+
 _DEFAULT_MAX_LINES = 2000
 _MAX_LINE_CHARS = 500
 
@@ -66,7 +68,7 @@ def file_tools(workspace: str) -> list:
         try:
             target.relative_to(root)  # keep reads inside the workspace
         except ValueError:
-            return {"error": "path escapes the workspace"}
+            return path_out_of_roots_error()
         if not target.is_file():
             return {"error": f"not a file: {path}"}
 

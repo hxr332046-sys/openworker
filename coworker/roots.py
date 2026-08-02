@@ -14,6 +14,27 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
+# Stable machine-readable denial for path sandbox misses (files/grep/artifacts). Keep the
+# human message identical everywhere so the model learns one recovery strategy.
+PATH_OUT_OF_ROOTS = "PATH_OUT_OF_ROOTS"
+PATH_OUT_OF_ROOTS_MESSAGE = "path is outside authorized folders"
+
+
+def path_out_of_roots_error() -> dict[str, str]:
+    return {"error": PATH_OUT_OF_ROOTS, "message": PATH_OUT_OF_ROOTS_MESSAGE}
+
+
+def path_under_roots(target: Path, roots: Iterable[Path]) -> bool:
+    """True when `target` resolves under any authorized root."""
+    resolved = target.resolve()
+    for root in roots:
+        try:
+            resolved.relative_to(Path(root).resolve())
+            return True
+        except ValueError:
+            continue
+    return False
+
 
 @dataclass
 class RootDir:

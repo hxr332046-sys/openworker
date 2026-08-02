@@ -91,7 +91,7 @@ export function humanizeTool(name: string, args: any): HumanLine {
     case "load_skill":
       // SKILLS-SPEC §4.1 #4 — the trust line: the transcript always shows the moment a
       // skill's instructions were picked up, model-invoked or forced via /skill.
-      return { pre: "使用了 Skill：", obj: String(a.name ?? "") };
+      return { pre: "使用了技能：", obj: String(a.name ?? "") };
     case "ask_user":
       return { pre: "向你提问" };
     case "propose_plan":
@@ -138,8 +138,8 @@ export function humanizeApprovalTitle(name: string, args: any): HumanLine {
     case "save_skill":
       // SKILLS-SPEC §5.2/§7: "Add", never "install"; destination is "your skills".
       return a.name
-        ? { pre: "添加 Skill ", obj: String(a.name), post: " 到你的 Skills" }
-        : { pre: "添加一个 Skill 到你的 Skills" };
+        ? { pre: "添加技能 ", obj: String(a.name), post: " 到你的技能库" }
+        : { pre: "添加技能到你的技能库" };
     default:
       return { pre: `使用 ${name}` };
   }

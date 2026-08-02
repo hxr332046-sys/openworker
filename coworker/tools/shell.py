@@ -94,6 +94,8 @@ class _BackgroundTask:
             stderr=subprocess.STDOUT,
             cwd=cwd,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
             env=env,
             **spawn_kwargs,
@@ -154,6 +156,9 @@ class LocalExecutor(Executor):
         # Set by interrupt_now() (user Stop) — run()'s read loop treats it like an
         # early deadline, so the in-flight foreground command dies within one tick.
         self._abort = threading.Event()
+        # After a hard-close (Windows timeout / wedged POSIX grace), the next run()
+        # respawns and surfaces this so the model knows in-shell env was lost.
+        self._pending_respawn: Optional[dict[str, Any]] = None
 
         # Pick a native shell per-OS. POSIX drives bash line-by-line; Windows drives
         # PowerShell in `-Command -` mode, which is a true stdin REPL (executes
@@ -195,6 +200,8 @@ class LocalExecutor(Executor):
             stderr=subprocess.STDOUT,
             cwd=self.cwd,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
             env=self._env,
             **spawn_kwargs,
@@ -217,9 +224,15 @@ class LocalExecutor(Executor):
             self._queue.put(None)  # EOF sentinel
 
     def run(self, command: str, timeout: Optional[float] = None) -> dict[str, Any]:
+        shell_respawned = False
+        lost_state: Optional[list[str]] = None
         if self._proc.poll() is not None:
             # Shell exited (e.g. hard-closed after a prior command's timeout). Respawn so
             # the session self-heals rather than wedging every future command.
+            pending = self._pending_respawn or {}
+            shell_respawned = True
+            lost_state = list(pending.get("lost_state") or ["env", "shell_functions"])
+            self._pending_respawn = None
             self._spawn()
         if self._proc.stdin is None:
             return self._result(
@@ -253,6 +266,10 @@ class LocalExecutor(Executor):
                     # primitive, so don't try to resync — kill the shell tree decisively.
                     # The next run() respawns in the last cwd (session continues).
                     timed_out = True
+                    self._pending_respawn = {
+                        "reason": "user_stop" if aborted else "timeout",
+                        "lost_state": ["env", "shell_functions"],
+                    }
                     self.close()
                     break
                 if not interrupted:
@@ -267,6 +284,10 @@ class LocalExecutor(Executor):
                     continue
                 # Grace expired and still no marker: the shell is wedged. Hard-kill
                 # so future commands don't desync (session state is lost).
+                self._pending_respawn = {
+                    "reason": "user_stop" if aborted else "timeout",
+                    "lost_state": ["env", "shell_functions"],
+                }
                 self.close()
                 break
             try:
@@ -283,18 +304,36 @@ class LocalExecutor(Executor):
                 break
             lines.append(item)
 
+        raw_len = sum(len(x) for x in lines)
         output = "".join(lines)
-        truncated = len(output) > self.max_output_chars
+        truncated = raw_len > self.max_output_chars
+        omitted_chars = 0
+        kept = None
         if truncated:
             # Keep the TAIL: builds and test runners put the verdict at the end.
+            omitted_chars = raw_len - self.max_output_chars
             output = output[-self.max_output_chars :]
+            kept = "tail"
+        interrupt_reason = None
+        error = None
+        if aborted:
+            interrupt_reason = "user_stop"
+            error = "interrupted by user"
+        elif timed_out:
+            interrupt_reason = "timeout"
         return self._result(
             command,
             exit_code,
             output,
             timed_out=timed_out,
             truncated=truncated,
-            error="interrupted by user" if aborted else None,
+            omitted_chars=omitted_chars,
+            kept=kept,
+            encoding_suspect=("\ufffd" in output),
+            shell_respawned=shell_respawned,
+            lost_state=lost_state,
+            interrupt_reason=interrupt_reason,
+            error=error,
         )
 
     def interrupt_now(self) -> None:
@@ -316,7 +355,10 @@ class LocalExecutor(Executor):
             "task_id": task_id,
             "command": command,
             "status": "running",
-            "note": "use shell_task_output to read its output, shell_task_kill to stop it",
+            "note": (
+                "use shell_task_output to read output, shell_task_kill to stop it; "
+                "to wait until it finishes prefer wake_on(job_id=this task_id) over sleep_for"
+            ),
         }
 
     def background_output(self, task_id: str) -> dict[str, Any]:
@@ -324,17 +366,29 @@ class LocalExecutor(Executor):
         if task is None:
             return {"error": f"unknown task: {task_id}"}
         output = task.read_new()
-        truncated = len(output) > self.max_output_chars
+        raw_len = len(output)
+        truncated = raw_len > self.max_output_chars
+        omitted_chars = 0
+        kept = None
         if truncated:
+            omitted_chars = raw_len - self.max_output_chars
             output = output[-self.max_output_chars :]
+            kept = "tail"
         exit_code = task.proc.poll()
-        return {
+        out: dict[str, Any] = {
             "task_id": task_id,
             "status": "running" if exit_code is None else "exited",
             "exit_code": exit_code,
             "output": output,
             "truncated": truncated,
+            "shell": "powershell" if self._is_windows else "bash",
         }
+        if truncated:
+            out["omitted_chars"] = omitted_chars
+            out["kept"] = kept
+        if "\ufffd" in output:
+            out["encoding_suspect"] = True
+        return out
 
     def background_kill(self, task_id: str) -> dict[str, Any]:
         task = self._bg_tasks.get(task_id)
@@ -416,16 +470,41 @@ class LocalExecutor(Executor):
             pass
 
     def _result(
-        self, command, exit_code, output, *, timed_out, truncated=False, error=None
+        self,
+        command,
+        exit_code,
+        output,
+        *,
+        timed_out,
+        truncated=False,
+        omitted_chars: int = 0,
+        kept: Optional[str] = None,
+        encoding_suspect: bool = False,
+        shell_respawned: bool = False,
+        lost_state: Optional[list[str]] = None,
+        interrupt_reason: Optional[str] = None,
+        error=None,
     ):
-        result = {
+        result: dict[str, Any] = {
             "command": command,
             "cwd": self.cwd,
             "exit_code": exit_code,
             "output": output,
             "timed_out": timed_out,
             "truncated": truncated,
+            "shell": "powershell" if self._is_windows else "bash",
         }
+        if truncated:
+            result["omitted_chars"] = omitted_chars
+            result["kept"] = kept or "tail"
+        if encoding_suspect:
+            result["encoding_suspect"] = True
+        if shell_respawned:
+            result["shell_respawned"] = True
+        if lost_state:
+            result["lost_state"] = lost_state
+        if interrupt_reason:
+            result["interrupt_reason"] = interrupt_reason
         if error:
             result["error"] = error
         return result
@@ -447,14 +526,24 @@ def _parse_cwd(line: str, marker: str) -> Optional[str]:
         return None
 
 
+_SHELL_DIALECT = (
+    "Windows PowerShell (NOT bash): use `;` not `&&`, `$env:NAME` not `export`, "
+    "`curl.exe` not the `curl` alias; quote paths with spaces."
+    if _IS_WINDOWS
+    else "bash: standard POSIX shell syntax; quote paths with spaces."
+)
+
 _RUN_SHELL_SCHEMA = {
     "type": "function",
     "function": {
         "name": "run_shell",
         "description": (
             "Run a shell command in the persistent session (cwd and env persist across "
-            "calls). Output longer than the limit keeps the END (where test/build verdicts "
-            "are). Set run_in_background for long-running processes like dev servers, then "
+            f"calls). Dialect: {_SHELL_DIALECT} "
+            "Output longer than the limit keeps the END (where test/build verdicts "
+            "are) and reports omitted_chars/kept. On Windows a timeout kills and respawns "
+            "the shell (shell_respawned + lost_state tell you env was cleared; cwd is kept). "
+            "Set run_in_background for long-running processes like dev servers, then "
             "poll with shell_task_output."
         ),
         "parameters": {
@@ -462,7 +551,7 @@ _RUN_SHELL_SCHEMA = {
             "properties": {
                 "command": {
                     "type": "string",
-                    "description": "The command to run.",
+                    "description": f"The command to run ({_SHELL_DIALECT})",
                 },
                 "description": {
                     "type": "string",

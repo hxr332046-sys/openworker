@@ -316,8 +316,53 @@ def test_reasoning_streams_persists_and_never_reaches_providers(tmp_path):
     assert final.data["reasoning"] == "hmm, let me think"
     persisted = engine.messages[-1]
     assert persisted["reasoning"] == "hmm, let me think"
-    # Display-only: stripped from every provider feed.
+    # Display sidecar key stays stripped; this turn had no tool_calls so no wire replay.
     assert all("reasoning" not in m for m in engine._outbound_messages())
+    assert all("reasoning_content" not in m for m in engine._outbound_messages())
+
+
+def test_deepseek_outbound_replays_reasoning_content_on_tool_turns(tmp_path):
+    """DeepSeek thinking+tools: persisted `reasoning` must wire as `reasoning_content`."""
+    engine = TurnEngine(
+        provider=ReasoningStreamProvider(),
+        registry=ToolRegistry(),
+        permissions=PermissionEngine(workspace_root=tmp_path),
+        model="deepseek:deepseek-v4-flash",
+    )
+    engine.messages = [
+        {"role": "user", "content": "list files", "ts": 1.0},
+        {
+            "role": "assistant",
+            "content": "",
+            "reasoning": "need a directory listing",
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {"name": "run_shell", "arguments": "{}"},
+                }
+            ],
+            "ts": 2.0,
+        },
+        {"role": "tool", "tool_call_id": "c1", "content": "ok", "ts": 3.0},
+        {
+            "role": "assistant",
+            "content": "done",
+            "reasoning": "final answer thought",
+            "ts": 4.0,
+        },
+    ]
+    out = engine._outbound_messages()
+    tool_asst = next(m for m in out if m.get("tool_calls"))
+    assert "reasoning" not in tool_asst
+    assert tool_asst["reasoning_content"] == "need a directory listing"
+    # Final text turn: no tool_calls → no wire reasoning_content.
+    final = next(m for m in out if m.get("content") == "done")
+    assert "reasoning_content" not in final
+
+    engine.model = "openai:gpt-5.6-sol"
+    out_openai = engine._outbound_messages()
+    assert all("reasoning_content" not in m for m in out_openai)
 
 
 def test_stop_during_thinking_keeps_partial_reasoning(tmp_path):

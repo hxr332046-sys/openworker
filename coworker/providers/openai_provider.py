@@ -52,6 +52,26 @@ def _pin_reasoning_effort(kwargs: dict[str, Any]) -> None:
         kwargs.setdefault("reasoning_effort", "none")
 
 
+def _enable_deepseek_thinking(kwargs: dict[str, Any]) -> None:
+    """Enable DeepSeek thinking for normal agent turns (default reasoning_effort=high).
+
+    DeepSeek V4 Flash requires explicit opt-in via reasoning_effort
+    (low/medium/high/max) and extra_body={"thinking": {"type": "enabled"}}.
+    Official default is Think High; callers may pass ``max`` for hard steps.
+
+    Respect an explicit opt-out: compaction's summarizer (and any other bookkeeping
+    call) passes ``reasoning_effort="none"`` so we do NOT force thinking onto a
+    huge history span — that hung real sessions on "compacting…".
+    """
+    if not str(kwargs.get("model", "")).startswith("deepseek"):
+        return
+    effort = kwargs.get("reasoning_effort")
+    if effort in ("none", "off", "minimal"):
+        return
+    kwargs.setdefault("reasoning_effort", "high")
+    kwargs.setdefault("extra_body", {"thinking": {"type": "enabled"}})
+
+
 def _delta_reasoning(obj: Any) -> Optional[str]:
     """Thinking text off a delta/message: `reasoning_content` (DeepSeek, GLM, Kimi, and
     most compat vendors) or `reasoning` (xAI, OpenRouter). Extra response fields survive
@@ -174,6 +194,7 @@ class OpenAIProvider(ProviderClient):
         if tools:
             kwargs["tools"] = tools
         _pin_reasoning_effort(kwargs)
+        _enable_deepseek_thinking(kwargs)
 
         client = self._ensure_client()
         # Up to two param-fix retries: effort and max_tokens can BOTH need fixing.
@@ -222,6 +243,7 @@ class OpenAIProvider(ProviderClient):
         if tools:
             kwargs["tools"] = tools
         _pin_reasoning_effort(kwargs)
+        _enable_deepseek_thinking(kwargs)
         client = self._ensure_client()
 
         text_parts: list[str] = []
