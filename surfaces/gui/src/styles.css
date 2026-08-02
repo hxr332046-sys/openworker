@@ -53,7 +53,8 @@
 
 /* Dark palette. `data-theme` is set on <html> by an inline script in index.html (pre-paint)
    and kept current by src/theme.ts (Light / Dark / Auto-as-system, stored in localStorage). */
-html[data-theme="dark"] {
+html[data-theme="dark"],
+html[data-scheme="hugo-dark"] {
   color-scheme: dark;
   --paper: #131417;
   --panel: #1c1e22;
@@ -85,6 +86,199 @@ html[data-theme="dark"] {
   --check-b: #1c1e22;
 }
 
+/* VS Code–inspired schemes (hot-switched via data-scheme from the topbar picker). */
+html[data-scheme="quiet-light"] {
+  color-scheme: light;
+  --paper: #f5f5f5;
+  --panel: #f2f2f2;
+  --ink: #333333;
+  --muted: #665d5d;
+  --faint: #a0a0a0;
+  --line: #e4e4e4;
+  --line-strong: #d0d0d0;
+  --accent: #7a3e9d;
+  --accent-soft: #efe6f5;
+  --ok: #448c27;
+  --ok-soft: #e8f3e3;
+  --ok-line: #c5dfb8;
+  --ok-dot: #448c27;
+  --warn-ink: #bf8803;
+  --warn-soft: #fff4d6;
+  --danger: #aa3731;
+  --danger-soft: #f7e6e5;
+  --teal-ink: #3b6e8f;
+  --teal-line: #d0e3ee;
+  --teal-soft: #eef6fa;
+  --solid: #e8e8e8;
+  --on-solid: #333333;
+  --glass: rgba(242, 242, 242, 0.92);
+  --glass-strong: rgba(242, 242, 242, 0.97);
+  --glass-soft: rgba(242, 242, 242, 0.8);
+  --scrim: rgba(40, 40, 40, 0.28);
+  --check-a: #ebebeb;
+  --check-b: #f7f7f7;
+}
+
+html[data-scheme="solarized-light"] {
+  color-scheme: light;
+  --paper: #fdf6e3;
+  --panel: #eee8d5;
+  --ink: #657b83;
+  --muted: #839496;
+  --faint: #93a1a1;
+  --line: #e4dcc8;
+  --line-strong: #d3cbb5;
+  --accent: #268bd2;
+  --accent-soft: #dceef8;
+  --ok: #859900;
+  --ok-soft: #eef3d4;
+  --ok-line: #d5e0a8;
+  --ok-dot: #859900;
+  --warn-ink: #b58900;
+  --warn-soft: #f7efc8;
+  --danger: #dc322f;
+  --danger-soft: #f8deda;
+  --teal-ink: #2aa198;
+  --teal-line: #c9ebe7;
+  --teal-soft: #e7f7f5;
+  --solid: #eee8d5;
+  --on-solid: #586e75;
+  --glass: rgba(253, 246, 227, 0.92);
+  --glass-strong: rgba(253, 246, 227, 0.97);
+  --glass-soft: rgba(238, 232, 213, 0.85);
+  --scrim: rgba(0, 43, 54, 0.28);
+  --check-a: #eee8d5;
+  --check-b: #fdf6e3;
+}
+
+html[data-scheme="dark-plus"] {
+  color-scheme: dark;
+  --paper: #1e1e1e;
+  --panel: #252526;
+  --ink: #d4d4d4;
+  --muted: #9d9d9d;
+  --faint: #6e6e6e;
+  --line: #3c3c3c;
+  --line-strong: #505050;
+  --accent: #007acc;
+  --accent-soft: #163a54;
+  --ok: #6a9955;
+  --ok-soft: #1e2e1a;
+  --ok-line: #3a5232;
+  --ok-dot: #89d185;
+  --warn-ink: #dcdcaa;
+  --warn-soft: #3a3820;
+  --danger: #f44747;
+  --danger-soft: #3f1d1d;
+  --teal-ink: #4ec9b0;
+  --teal-line: #1f4a42;
+  --teal-soft: #14332e;
+  --solid: #2d2d2d;
+  --on-solid: #d4d4d4;
+  --glass: rgba(37, 37, 38, 0.92);
+  --glass-strong: rgba(37, 37, 38, 0.97);
+  --glass-soft: rgba(37, 37, 38, 0.8);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --check-a: #2a2a2a;
+  --check-b: #1e1e1e;
+}
+
+html[data-scheme="monokai"] {
+  color-scheme: dark;
+  --paper: #272822;
+  --panel: #1e1f1c;
+  --ink: #f8f8f2;
+  --muted: #a6a69c;
+  --faint: #75715e;
+  --line: #3e3d32;
+  --line-strong: #545349;
+  --accent: #a6e22e;
+  --accent-soft: #3a4520;
+  --ok: #a6e22e;
+  --ok-soft: #2f3a18;
+  --ok-line: #4a5a28;
+  --ok-dot: #a6e22e;
+  --warn-ink: #e6db74;
+  --warn-soft: #3a3618;
+  --danger: #f92672;
+  --danger-soft: #3f1a2a;
+  --teal-ink: #66d9ef;
+  --teal-line: #1f4550;
+  --teal-soft: #163038;
+  --solid: #3e3d32;
+  --on-solid: #f8f8f2;
+  --glass: rgba(30, 31, 28, 0.92);
+  --glass-strong: rgba(30, 31, 28, 0.97);
+  --glass-soft: rgba(30, 31, 28, 0.8);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --check-a: #2e2f29;
+  --check-b: #272822;
+}
+
+html[data-scheme="solarized-dark"] {
+  color-scheme: dark;
+  --paper: #002b36;
+  --panel: #073642;
+  --ink: #839496;
+  --muted: #657b83;
+  --faint: #586e75;
+  --line: #0a4452;
+  --line-strong: #195564;
+  --accent: #268bd2;
+  --accent-soft: #0d3a52;
+  --ok: #859900;
+  --ok-soft: #2a3210;
+  --ok-line: #3d4920;
+  --ok-dot: #859900;
+  --warn-ink: #b58900;
+  --warn-soft: #3a3008;
+  --danger: #dc322f;
+  --danger-soft: #3f1a18;
+  --teal-ink: #2aa198;
+  --teal-line: #0f3f3c;
+  --teal-soft: #0a2c2a;
+  --solid: #073642;
+  --on-solid: #93a1a1;
+  --glass: rgba(7, 54, 66, 0.92);
+  --glass-strong: rgba(7, 54, 66, 0.97);
+  --glass-soft: rgba(7, 54, 66, 0.8);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --check-a: #073642;
+  --check-b: #002b36;
+}
+
+html[data-scheme="one-dark"] {
+  color-scheme: dark;
+  --paper: #282c34;
+  --panel: #21252b;
+  --ink: #abb2bf;
+  --muted: #8b929e;
+  --faint: #5c6370;
+  --line: #181a1f;
+  --line-strong: #3e4451;
+  --accent: #61afef;
+  --accent-soft: #1f3a52;
+  --ok: #98c379;
+  --ok-soft: #2a3a24;
+  --ok-line: #3f5636;
+  --ok-dot: #98c379;
+  --warn-ink: #e5c07b;
+  --warn-soft: #3a3220;
+  --danger: #e06c75;
+  --danger-soft: #3f2226;
+  --teal-ink: #56b6c2;
+  --teal-line: #1f4248;
+  --teal-soft: #163035;
+  --solid: #2c313a;
+  --on-solid: #abb2bf;
+  --glass: rgba(33, 37, 43, 0.92);
+  --glass-strong: rgba(33, 37, 43, 0.97);
+  --glass-soft: rgba(33, 37, 43, 0.8);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --check-a: #2c313c;
+  --check-b: #282c34;
+}
+
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body {
@@ -95,11 +289,23 @@ body {
 }
 
 .app {
+  --nav-w: 240px;
+  --rail-w: 300px;
   display: grid;
-  grid-template-columns: 264px 1fr;
+  grid-template-columns: var(--nav-w) 1fr;
   grid-template-rows: minmax(0, 1fr); /* row fills viewport AND allows children to shrink */
   height: 100vh;
   overflow: hidden;
+}
+/* Compact default window (~1080×780): keep nav + chat + rail all visible; chat stays roomy. */
+@media (max-width: 1180px) {
+  .app { --nav-w: 220px; --rail-w: 268px; }
+}
+@media (max-width: 980px) {
+  .app { --nav-w: 200px; --rail-w: 240px; }
+}
+@media (min-width: 1320px) {
+  .app { --nav-w: 264px; --rail-w: 332px; }
 }
 
 /* ---------- sidebar ---------- */
@@ -122,7 +328,7 @@ body {
   top: 0;
   bottom: 0;
   left: 0;
-  width: 264px;
+  width: var(--nav-w);
   z-index: 60;
   transform: translateX(-100%);
   transition: transform 0.18s ease;
@@ -216,7 +422,7 @@ body {
   -webkit-backdrop-filter: blur(8px);
   z-index: 6;
 }
-.main.rail-open .main-topbar { right: 332px; }
+.main.rail-open .main-topbar { right: var(--rail-w); }
 /* Centered title column (§22, amended: the ⋯ menu removed — the nav row's hover cluster owns
    pin/rename/archive/delete). Title + facts subtitle beneath.
    ABSOLUTE centering (owner catch 2026-07-13: a long mention-spawned title painted over the
@@ -227,7 +433,7 @@ body {
    332px ≈ 2 × (collapsed cluster + settings icon + gaps). */
 .main-title {
   position: absolute; left: 50%; top: 0; height: 100%; transform: translateX(-50%);
-  max-width: max(96px, calc(100% - 332px));
+  max-width: max(96px, calc(100% - var(--rail-w)));
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   font-size: 13px; font-weight: 600; color: var(--ink);
 }
@@ -235,7 +441,7 @@ body {
 .app.nav-collapsed.tauri-overlay .main-title { max-width: max(96px, calc(100% - 416px)); }
 .main-title-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(460px, 100%); }
 .title-ghost { color: var(--faint); font-weight: 400; }
-/* The facts subtitle — fixed facts, not controls (persona · model · folder); click → coworker page. */
+/* The facts subtitle — fixed facts, not controls (persona · model · folder); click → hugo page. */
 .title-sub {
   border: 0; background: none; padding: 0; font: inherit;
   font-size: 11px; font-weight: 400; line-height: 1.25; color: var(--faint);
@@ -263,11 +469,35 @@ body {
 }
 .main-workspace { position: relative; display: flex; min-height: 0; flex: 1; overflow: hidden; }
 .main-chat { position: relative; display: flex; flex-direction: column; min-width: 0; flex: 1; padding-top: 48px; }
-.main.rail-open .main-chat { margin-right: 332px; }
-.main-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 24px 8% 24px; }
+.main.rail-open .main-chat { margin-right: var(--rail-w); }
+/* column-reverse: scrollTop=0 is the visual BOTTOM — chat opens on the latest message
+   without racing layout. Inner keeps normal top→bottom reading order. */
+.main-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column-reverse;
+  overflow-anchor: none;
+}
+.main-scroll-inner {
+  width: 100%;
+  padding: 20px 6% 20px;
+  overflow-anchor: none;
+}
+@media (min-height: 820px) {
+  .main-scroll-inner { padding: 24px 8% 24px; }
+}
+@media (max-height: 700px) {
+  .main-scroll-inner { padding: 14px 5% 14px; }
+}
 
 /* idle hero */
-.hero { max-width: 720px; margin: 6vh auto 0; }
+.hero { max-width: 720px; margin: 4vh auto 0; }
+@media (min-height: 820px) {
+  .hero { margin: 6vh auto 0; }
+}
 .greeting { font-family: var(--serif); font-size: 40px; line-height: 1.1; margin: 0 0 18px; }
 .greeting .mark { color: var(--accent); margin-right: 10px; }
 .suggestions { margin-top: 40px; display: flex; flex-direction: column; }
@@ -456,7 +686,8 @@ button.btn.danger { color: var(--accent); }
    (Composer.tsx); only the textarea reset + drag-ring remain in CSS. */
 .composer textarea {
   width: 100%; border: none; outline: none; resize: none; font: inherit; font-size: 14.5px; line-height: 1.45;
-  background: transparent; color: var(--ink); min-height: 24px; max-height: 88px; overflow: hidden;
+  /* Taller empty input (~3 lines); grows until ~7 lines then scrolls. */
+  background: transparent; color: var(--ink); min-height: 72px; max-height: 160px; overflow: hidden;
 }
 .composer textarea::placeholder { color: var(--faint); }
 .voice-wave-line { flex: 1; min-width: 28px; border-top: 1px dashed var(--line-strong); }
@@ -529,7 +760,7 @@ button.btn.danger { color: var(--accent); }
   top: 0;
   right: 0;
   bottom: 0;
-  width: 332px;
+  width: var(--rail-w);
   overflow-y: auto;
   background: var(--glass-soft);
   border-left: 1px solid var(--line);
@@ -1367,7 +1598,7 @@ html[data-theme="dark"] :not(.connector-badge) > .connector-icon[data-dark-mark]
 /* ---- UX-027: Slack post-connect "how mentions reach you" card ----
    Split-scene carousel: the Slack window is PINNED to modern light-Slack (aubergine
    chrome, white pill for the active channel, purple top toolbar with the search
-   field — it should read as a screenshot of Slack, not our UI). The OpenWorker
+   field — it should read as a screenshot of Slack, not our UI). The Hugo
    window uses app tokens. Everything enters via .hiw-k + an inline --d delay once
    .hiw-play is set. */
 .hiw-tab { position: relative; font: inherit; font-size: 12px; color: var(--muted); background: none;
@@ -1464,7 +1695,7 @@ html[data-theme="dark"] :not(.connector-badge) > .connector-icon[data-dark-mark]
 .hiw-slthread .hiw-treply { margin: 0 8px 7px; border: 1px solid #8d8d8daa; border-radius: 7px;
   padding: 3px 7px; font-size: 8.5px; color: #868686; flex: none; }
 
-/* ===== OpenWorker side — app tokens ===== */
+/* ===== Hugo side — app tokens ===== */
 .hiw-ow { flex: 1 1 0; min-width: 0; background: var(--paper); }
 .hiw-owtop { display: flex; align-items: center; gap: 6px; padding: 4px 9px; font-size: 9.5px; font-weight: 600;
   background: var(--panel); color: var(--muted); border-bottom: 1px solid var(--line); }

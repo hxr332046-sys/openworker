@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from coworker.agent import build_engine
-from coworker.agents import AgentContext, chat_agent, code_agent, get_agent
-from coworker.providers import ModelCapabilities
-from coworker.skills import SkillLoader, skill_catalog_text, skill_tools
-from coworker.tools import ToolRegistry
-from coworker.tools.shell import LocalExecutor
-from coworker.tools.todo import TodoList
+from hugo.agent import build_engine
+from hugo.agents import AgentContext, chat_agent, code_agent, get_agent
+from hugo.providers import ModelCapabilities
+from hugo.skills import SkillLoader, skill_catalog_text, skill_tools
+from hugo.tools import ToolRegistry
+from hugo.tools.shell import LocalExecutor
+from hugo.tools.todo import TodoList
 
 
 class _Stub:

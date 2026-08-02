@@ -11,10 +11,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from coworker.tools.files import file_tools
-from coworker.tools.git import git_tools
-from coworker.tools.search import _py_grep, search_tools
-from coworker.web.fetch import _html_to_text, make_web_fetch_tool
+from hugo.tools.files import file_tools
+from hugo.tools.git import git_tools
+from hugo.tools.search import _py_grep, search_tools
+from hugo.web.fetch import _html_to_text, make_web_fetch_tool
 
 
 # -- grep ----------------------------------------------------------------------
@@ -42,7 +42,7 @@ def test_grep_finds_matches_and_respects_glob(tmp_path):
 
 
 def test_ripgrep_uses_the_same_ignored_dirs_as_the_python_fallback(tmp_path, monkeypatch):
-    import coworker.tools.search as search
+    import hugo.tools.search as search
 
     commands = []
     monkeypatch.setattr(search.shutil, "which", lambda name: "rg")
@@ -63,7 +63,8 @@ def test_ripgrep_uses_the_same_ignored_dirs_as_the_python_fallback(tmp_path, mon
 
 def test_grep_rejects_path_escape(tmp_path):
     grep = search_tools(str(tmp_path))[0]
-    assert "escapes" in grep(pattern="x", path="../..")["error"]
+    err = grep(pattern="x", path="../..")
+    assert err["error"] == "PATH_OUT_OF_ROOTS" or "escapes" in err["error"]
 
 
 def test_py_grep_fallback_skips_ignored_dirs(tmp_path):
@@ -135,7 +136,8 @@ def test_read_file_truncates_long_lines(tmp_path):
 
 def test_read_file_rejects_escape_and_non_files(tmp_path):
     read_file = file_tools(str(tmp_path))[0]
-    assert "escapes" in read_file(path="../secret.txt")["error"]
+    err = read_file(path="../secret.txt")
+    assert err["error"] == "PATH_OUT_OF_ROOTS" or "escapes" in err["error"]
     assert "not a file" in read_file(path="missing.txt")["error"]
 
 
@@ -155,8 +157,8 @@ def test_html_to_text_strips_scripts_and_tags():
 
 # -- Code agent wiring ---------------------------------------------------------
 def test_code_agent_has_grep_and_git_log_not_search_files(tmp_path):
-    from coworker.agents.base import AgentContext
-    from coworker.agents.code import code_agent
+    from hugo.agents.base import AgentContext
+    from hugo.agents.code import code_agent
 
     ctx = AgentContext(workspace=tmp_path, executor=None, todo=None)
     names = {getattr(t, "__name__", "") for t in code_agent().build_tools(ctx)}
@@ -167,8 +169,8 @@ def test_code_agent_has_grep_and_git_log_not_search_files(tmp_path):
 
 
 def test_cowork_has_grep_not_search_files(tmp_path):
-    from coworker.agents.base import AgentContext
-    from coworker.agents.cowork import cowork_tool_factory
+    from hugo.agents.base import AgentContext
+    from hugo.agents.cowork import cowork_tool_factory
 
     names = {
         getattr(t, "__name__", "")

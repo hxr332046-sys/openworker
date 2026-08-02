@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import {
   announceInboxUnlock,
   finalizeAutomationRun,
@@ -35,12 +35,13 @@ import type {
   SessionInfo,
   SessionUsage,
   TodoItem,
+  TurnUsage,
   WsEvent,
 } from "./types";
 import { isProjectScoped } from "./personaScope";
 import { baseName } from "./paths";
 import { itemsFromMessages } from "./itemsFromMessages";
-import { addTurnUsage, emptyUsage, usageFromMessages } from "./usage";
+import { addTurnUsage, emptyUsage, mergeTurnUsage, parseTurnUsage, usageFromMessages } from "./usage";
 import { streamMode } from "./streamGate";
 import { InboxItemCard } from "./components/InboxItemCard";
 import { isTauri, platformOS, startWindowDrag } from "./tauri";
@@ -56,6 +57,7 @@ import { Onboarding } from "./components/Onboarding";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { ScheduledView } from "./components/ScheduledView";
 import { RightRail } from "./components/RightRail";
+import { ThemePicker } from "./components/ThemePicker";
 import { IntegrationsView } from "./components/IntegrationsView";
 import { SettingsView } from "./components/SettingsView";
 import { PersonaView } from "./components/PersonaView";
@@ -99,8 +101,8 @@ function normalizeTodos(raw: unknown): TodoItem[] {
 // needsWorkspace/gatesWorkspace consult the real persona once available).
 const needsWorkspaceFallback = (a: string) => a === "code" || a === "cowork";
 const gatesWorkspaceFallback = (a: string) => a === "code";
-const LAST_SESSION_KEY = "coworker:last-session-by-agent:v1";
-const NAV_COLLAPSED_KEY = "coworker:nav-collapsed:v1";
+const LAST_SESSION_KEY = "hugo:last-session-by-agent:v1";
+const NAV_COLLAPSED_KEY = "hugo:nav-collapsed:v1";
 
 type LastSession = { sessionId: string; workspace: string; updatedAt: number };
 
@@ -360,8 +362,8 @@ export function App() {
   // The desktop tray's "Settings" item dispatches this on the window.
   useEffect(() => {
     const open = () => openSettings("appearance");
-    window.addEventListener("coworker:open-settings", open);
-    return () => window.removeEventListener("coworker:open-settings", open);
+    window.addEventListener("hugo:open-settings", open);
+    return () => window.removeEventListener("hugo:open-settings", open);
   }, []);
 
   // "再次运行设置" (from Settings) re-opens the wizard.
@@ -369,16 +371,35 @@ export function App() {
     const open = () => {
       setOnboarding(true);
     };
-    window.addEventListener("coworker:open-onboarding", open);
-    return () => window.removeEventListener("coworker:open-onboarding", open);
+    window.addEventListener("hugo:open-onboarding", open);
+    return () => window.removeEventListener("hugo:open-onboarding", open);
   }, []);
 
   const sessionRef = useRef<Session | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
+  // Sum of round-trip usage within the in-flight user turn; stamped onto the final
+  // assistant answer on turn_done so the transcript shows per-turn token detail.
+  const turnUsageAccRef = useRef<TurnUsage | null>(null);
   // A prompt to auto-send once the next session connects (used by "立即运行").
   const pendingPromptRef = useRef<string | null>(null);
   // The in-flight manual run to finalize after its first turn ({taskId, runId, sessionId}).
   const activeRunRef = useRef<{ taskId: string; runId: string; sessionId: string } | null>(null);
+
+  const stampTurnUsageOnLastAssistant = (usage: TurnUsage | null) => {
+    if (!usage) return;
+    setItems((p) => {
+      const next = [...p];
+      for (let i = next.length - 1; i >= 0; i--) {
+        const it = next[i];
+        if (it.kind === "assistant") {
+          next[i] = { ...it, usage };
+          return next;
+        }
+      }
+      return [...next, { kind: "assistant", text: "", usage }];
+    });
+  };
 
   // Fetch ALL sessions + known projects so the sidebar can group them.
   const refreshSessions = useCallback(() => {
@@ -602,6 +623,7 @@ export function App() {
           setRunning(true);
           setStreaming("");
           setReasoningStream("");
+          turnUsageAccRef.current = null;
           // Background-delivered turns (channel message, self-wake, durable resume) have no local
           // send(), so the triggering message isn't in `items` yet — surface it. A connector message
           // carries a structured `source` (§3.1) → render the rich card; otherwise a plain user item.
@@ -633,7 +655,10 @@ export function App() {
           setReasoningStream(reasoningRef.current + (d.text || ""));
           break;
         case "assistant_message": {
-          if (d.usage) setUsage((u) => addTurnUsage(u, d.usage));
+          if (d.usage) {
+            setUsage((u) => addTurnUsage(u, d.usage));
+            turnUsageAccRef.current = mergeTurnUsage(turnUsageAccRef.current, parseTurnUsage(d.usage));
+          }
           // The event's reasoning is authoritative (covers background-delivered turns);
           // the local buffer is the fallback for older servers.
           const reasoning = d.reasoning || reasoningRef.current;
@@ -735,10 +760,14 @@ export function App() {
           break;
         case "interrupted":
           flushPartialStream();
+          stampTurnUsageOnLastAssistant(turnUsageAccRef.current);
+          turnUsageAccRef.current = null;
           setItems((p) => [...p, { kind: "notice", tone: "warn", text: "已中断。" }]);
           break;
         case "error":
           flushPartialStream();
+          stampTurnUsageOnLastAssistant(turnUsageAccRef.current);
+          turnUsageAccRef.current = null;
           setItems((p) => [
             ...p,
             { kind: "notice", tone: "warn", text: "错误：" + (d.error || "未知"), retriable: true },
@@ -752,6 +781,8 @@ export function App() {
           break;
         case "turn_done":
           setRunning(false);
+          stampTurnUsageOnLastAssistant(turnUsageAccRef.current);
+          turnUsageAccRef.current = null;
           refreshSessions();
           // Catch-all artifact refresh: files created via shell or on a brand-new session (whose
           // record only exists after the first save) appear once the turn completes.
@@ -794,54 +825,56 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [booting, sessionId, agent, refreshSessions]);
 
-  // Stream-following (FB-004): auto-scroll only while the user is AT the bottom, so scrolling
-  // up to read during a streaming turn sticks. `atBottomRef` is the live truth (per scroll
-  // event, no re-render); `following` mirrors it into state for the jump-to-latest pill.
-  // Programmatic smooth-scrolls fire scroll events of their own — while one is in flight
-  // (`autoScrollingRef`) they must not read as "the user scrolled up", or every stream tick
-  // would disengage its OWN follow. The animation only moves down, so a decreasing scrollTop
-  // mid-flight can only be the user taking over.
+  // Chat scroller uses flex-direction:column-reverse — scrollTop≈0 IS the latest message.
+  // Growing content while following keeps scrollTop at 0; scrolling "up" to read history
+  // increases scrollTop and disengages follow.
   const atBottomRef = useRef(true);
-  const autoScrollingRef = useRef(false);
-  const lastScrollTopRef = useRef(0);
+  const pinningRef = useRef(false);
   const [following, setFollowing] = useState(true);
-  const scrollToBottom = () => {
+  const pinScrollBottom = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    autoScrollingRef.current = true;
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  };
+    pinningRef.current = true;
+    el.scrollTop = 0; // column-reverse: 0 = visual bottom
+    requestAnimationFrame(() => {
+      const node = scrollRef.current;
+      if (node) node.scrollTop = 0;
+      pinningRef.current = false;
+      atBottomRef.current = true;
+      setFollowing(true);
+    });
+  }, []);
   const followLatest = () => {
     atBottomRef.current = true;
     setFollowing(true);
-    scrollToBottom();
+    pinScrollBottom();
   };
   const handleScroll = () => {
     const el = scrollRef.current;
-    if (!el) return;
-    const top = el.scrollTop;
-    const atBottom = el.scrollHeight - top - el.clientHeight < 48;
-    if (autoScrollingRef.current) {
-      if (atBottom) autoScrollingRef.current = false; // landed
-      else if (top >= lastScrollTopRef.current) {
-        lastScrollTopRef.current = top; // still animating down — not the user
-        return;
-      } else autoScrollingRef.current = false; // moved UP mid-flight — user takeover
-    }
-    lastScrollTopRef.current = top;
+    if (!el || pinningRef.current) return;
+    // In column-reverse, near 0 means we're on the latest messages.
+    const atBottom = el.scrollTop < 80;
     atBottomRef.current = atBottom;
     setFollowing(atBottom);
   };
-  // A different session is a fresh viewport — never inherit a scrolled-up state. Declared
-  // BEFORE the auto-scroll effect: when a session switch and its hydrated items land in one
-  // commit, the reset must run first or the stale ref would skip the initial bottom-scroll.
   useEffect(() => {
     atBottomRef.current = true;
     setFollowing(true);
   }, [sessionId]);
+  useLayoutEffect(() => {
+    if (atBottomRef.current) pinScrollBottom();
+  }, [items, streaming, reasoningStream, running, sessionId, surface, pinScrollBottom]);
   useEffect(() => {
-    if (atBottomRef.current) scrollToBottom();
-  }, [items, streaming]);
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (atBottomRef.current) pinScrollBottom();
+    });
+    ro.observe(el);
+    const inner = el.querySelector(".main-scroll-inner");
+    if (inner) ro.observe(inner);
+    return () => ro.disconnect();
+  }, [sessionId, surface, items.length, pinScrollBottom]);
 
   // Track produced-file count for the topbar "Artifacts" affordance (works even when the rail is
   // hidden, where the rail itself doesn't fetch). Cowork only; refreshes on file writes/turn end.
@@ -987,6 +1020,8 @@ export function App() {
       setBranch(null);
     }
     setSessionId(id);
+    atBottomRef.current = true;
+    setFollowing(true);
     try {
       const messages = await getSessionMessages(id);
       setItems(itemsFromMessages(messages));
@@ -995,6 +1030,8 @@ export function App() {
       setItems([]);
       setUsage(emptyUsage());
     }
+    // History paint can lag setState — re-pin a few times so long threads open at the bottom.
+    [0, 50, 150, 400].forEach((ms) => window.setTimeout(() => pinScrollBottom(), ms));
   };
   const switchAgent = async (name: string) => {
     setSurface("session");
@@ -1159,7 +1196,7 @@ export function App() {
     modelLabels[model]?.split(" · ")[0] ||
     (model.includes(":") ? model.split(":").slice(1).join(":") : model);
   // Persona name dropped for this release (owner ask 2026-07-22): personas are hidden,
-  // so "Coworker" read as noise. The model (+ project folder) are the real fixed facts.
+  // so "Hugo" read as noise. The model (+ project folder) are the real fixed facts.
   const subtitleParts = [modelDisplay];
   if (isProjectScoped(personaOf(agent)) && workspace) subtitleParts.push(baseName(workspace));
   const activeInfo = sessions.find((s) => s.session_id === sessionId);
@@ -1323,6 +1360,10 @@ export function App() {
         onDeleteSession={deleteConversation}
         onArchiveSession={toggleArchived}
         onTogglePin={togglePinned}
+        onManageFiles={(id, ws, ag) => {
+          // Open the session, then land on the rail Access / files panel.
+          void selectSession(id, ws, ag).then(() => openAccess());
+        }}
         onManage={() => openSettings("appearance")}
         onOpenPersona={(id) => {
           openPersona(id, "session");
@@ -1445,31 +1486,40 @@ export function App() {
           {/* Right: session-settings icon (§23) + panel toggle. Model/mode/persona chrome is
               gone — the facts live in the subtitle, the controls in the composer (§22). */}
           <div className="main-topbar-side main-topbar-actions" onPointerDown={beginWindowDrag}>
-            {agent === "cowork" && railHidden && artifactCount > 0 && (
-              <button
-                className="topbar-artifacts-btn"
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={() => setRailHidden(false)}
-                title="显示此对话生成的文件"
-              >
-                <Icon name="file" size={14} />
-                <span>产物</span>
-                <span className="topbar-artifacts-count">{artifactCount}</span>
-              </button>
-            )}
-            {/* §32: the panel toggle is the ONE session-panel entry, for every non-chat persona
-                (the rail now carries Access, so code-family gets it too). */}
-            {agent !== "chat" && (
-              <button
-                className="topbar-icon-btn"
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={() => setRailHidden((h) => !h)}
-                aria-label={railHidden ? "显示侧栏" : "隐藏侧栏"}
-                title={railHidden ? "显示侧栏" : "隐藏侧栏"}
-              >
-                <Icon name="sidebarRight" size={16} />
-              </button>
-            )}
+            {/* Stop pointerDown here — beginWindowDrag on the parent would steal the click on
+                desktop (start_window_drag); mouseDown-only stopPropagation is not enough. */}
+            <div
+              className="flex items-center gap-1"
+              data-testid="topbar-rail-actions"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {agent === "cowork" && railHidden && artifactCount > 0 && (
+                <button
+                  className="topbar-artifacts-btn"
+                  onClick={() => setRailHidden(false)}
+                  title="显示此对话生成的文件"
+                >
+                  <Icon name="file" size={14} />
+                  <span>产物</span>
+                  <span className="topbar-artifacts-count">{artifactCount}</span>
+                </button>
+              )}
+              {/* Style schemes (VS Code–inspired) — left of the right-rail toggle. */}
+              <ThemePicker />
+              {/* §32: the panel toggle is the ONE session-panel entry, for every non-chat persona
+                  (the rail now carries Access, so code-family gets it too). */}
+              {agent !== "chat" && (
+                <button
+                  className="topbar-icon-btn"
+                  data-testid="topbar-rail-toggle"
+                  onClick={() => setRailHidden((h) => !h)}
+                  aria-label={railHidden ? "显示侧栏" : "隐藏侧栏"}
+                  title={railHidden ? "显示侧栏" : "隐藏侧栏"}
+                >
+                  <Icon name="sidebarRight" size={16} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
         <div className={"main-workspace" + (railHidden ? " rail-hidden" : "")}>
@@ -1506,71 +1556,67 @@ export function App() {
               </div>
             )}
             <div className="main-scroll" ref={scrollRef} onScroll={handleScroll}>
-              {idle ? (
-                agent === "cowork" ? (
-                  <SessionIntro
-                    sessionId={sessionId}
-                    onOpenSessionSettings={openAccess}
-                    onPrefill={prefillComposer}
-                  />
+              {/* Single inner child: column-reverse keeps this block glued to the visual bottom. */}
+              <div className="main-scroll-inner">
+                {idle ? (
+                  agent === "cowork" ? (
+                    <SessionIntro
+                      sessionId={sessionId}
+                      onOpenSessionSettings={openAccess}
+                      onPrefill={prefillComposer}
+                    />
+                  ) : (
+                    <div className="hero">
+                      <h1 className="greeting">
+                        <span className="mark">✦</span>
+                        {agent === "chat" ? "有什么可以帮您？" : "一起来构建吧。"}
+                      </h1>
+                      {needsWorkspace(agent) && (
+                        <div className="suggestions">
+                          <div className="suggest-head">试试这些任务</div>
+                          {SUGGESTIONS.map((s, i) => (
+                            <div className="suggest" key={i} onClick={() => workspace && send(s.text)}>
+                              <span className="ico">{s.ico}</span>
+                              {s.text}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
                 ) : (
-                  <div className="hero">
-                    <h1 className="greeting">
-                      <span className="mark">✦</span>
-                      {agent === "chat" ? "有什么可以帮您？" : "一起来构建吧。"}
-                    </h1>
-                    {needsWorkspace(agent) && (
-                      <div className="suggestions">
-                        <div className="suggest-head">试试这些任务</div>
-                        {SUGGESTIONS.map((s, i) => (
-                          <div className="suggest" key={i} onClick={() => workspace && send(s.text)}>
-                            <span className="ico">{s.ico}</span>
-                            {s.text}
-                          </div>
-                        ))}
+                  <>
+                    <Transcript
+                      items={items}
+                      onApprove={approve}
+                      running={running}
+                      onRetry={retry}
+                      streamingText={streamMode(streaming, items, running) === "quiet" ? streaming : undefined}
+                    />
+                    {running && reasoningStream && !streaming && (
+                      <div className="transcript">
+                        <ThinkingBlock text={reasoningStream} live />
                       </div>
                     )}
-                  </div>
-                )
-              ) : (
-                <>
-                  <Transcript
-                    items={items}
-                    onApprove={approve}
-                    running={running}
-                    onRetry={retry}
-                    // §33 ref #3: sub-threshold streamed text renders INSIDE the live turn
-                    // group (header when collapsed, quiet line when expanded) — never as a
-                    // floating paragraph.
-                    streamingText={streamMode(streaming, items, running) === "quiet" ? streaming : undefined}
-                  />
-                  {/* Live thinking (reasoning models): a quiet collapsed block that streams the
-                      trace for anyone who expands it; folds into the answer's disclosure when
-                      the message finalizes. */}
-                  {running && reasoningStream && !streaming && (
-                    <div className="transcript">
-                      <ThinkingBlock text={reasoningStream} live />
-                    </div>
-                  )}
-                  {/* Compaction runs between provider turns (nothing streams during it), so
-                      the transient takes over the waiting slot with a specific label. */}
-                  {running && compacting && <WaitingForAgent label="正在压缩上下文…" />}
-                  {running &&
-                    !compacting &&
-                    !reasoningStream &&
-                    (!streaming || streamMode(streaming, items, running) === "hold") &&
-                    !lastItemIsAssistant(items) && <WaitingForAgent />}
-                  {streaming && streamMode(streaming, items, running) === "answer" && (
-                    <div className="transcript">
-                      <div className="bubble-assistant">
-                        <div className="who">助手</div>
-                        <Markdown text={streaming} />
-                        <span className="stream-cursor">▍</span>
+                    {running && compacting && <WaitingForAgent label="正在压缩上下文…" />}
+                    {running &&
+                      !compacting &&
+                      !reasoningStream &&
+                      (!streaming || streamMode(streaming, items, running) === "hold") &&
+                      !lastItemIsAssistant(items) && <WaitingForAgent />}
+                    {streaming && streamMode(streaming, items, running) === "answer" && (
+                      <div className="transcript">
+                        <div className="bubble-assistant">
+                          <div className="who">助手</div>
+                          <Markdown text={streaming} />
+                          <span className="stream-cursor">▍</span>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </>
-              )}
+                    )}
+                  </>
+                )}
+                <div ref={scrollAnchorRef} data-testid="scroll-anchor" aria-hidden className="h-px w-full" />
+              </div>
             </div>
 
             {/* Scrolled up while the transcript is still growing → offer the way back down.
@@ -1584,7 +1630,7 @@ export function App() {
                   onClick={followLatest}
                 >
                   <Icon name="chevronDown" size={13} />
-                  Jump to latest
+                  跳到最新
                 </button>
               </div>
             )}

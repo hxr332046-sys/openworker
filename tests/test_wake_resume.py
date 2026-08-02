@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import asyncio
 
-from coworker.agent import build_engine
-from coworker.agents.code import code_agent
-from coworker.agents.cowork import cowork_agent
-from coworker.automation.scheduler import Scheduler
-from coworker.selfwake import Wake, WakeStore
-from coworker.server.manager import SessionManager
+from hugo.agent import build_engine
+from hugo.agents.code import code_agent
+from hugo.agents.cowork import cowork_agent
+from hugo.automation.scheduler import Scheduler
+from hugo.selfwake import Wake, WakeStore
+from hugo.server.manager import SessionManager
 
 
 class _FakeStore:

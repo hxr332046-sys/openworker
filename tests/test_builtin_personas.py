@@ -6,11 +6,11 @@ toolset. Ties back to the Phase 0 catalog equivalence."""
 
 from __future__ import annotations
 
-from coworker.agents.base import AgentContext
-from coworker.agents.code import code_agent
-from coworker.agents.cowork import cowork_agent
-from coworker.personas.registry import PersonaRegistry
-from coworker.tools.todo import TodoList
+from hugo.agents.base import AgentContext
+from hugo.agents.code import code_agent
+from hugo.agents.cowork import cowork_agent
+from hugo.personas.registry import PersonaRegistry
+from hugo.tools.todo import TodoList
 
 
 def _ctx(tmp_path) -> AgentContext:

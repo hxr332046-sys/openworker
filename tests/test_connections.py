@@ -11,17 +11,17 @@ from pathlib import Path
 
 import pytest
 
-from coworker.connections import (
+from hugo.connections import (
     PersonaConnectionStore,
     SessionConnectionStore,
     effective,
 )
-from coworker.connectors.base import MessageEvent, SessionSource
-from coworker.personas import registry as persona_registry
-from coworker.personas.manifest import load_manifest_file
-from coworker.providers import ModelCapabilities, ProviderClient
-from coworker.server.manager import SessionManager
-from coworker.sessions import SessionRecord
+from hugo.connectors.base import MessageEvent, SessionSource
+from hugo.personas import registry as persona_registry
+from hugo.personas.manifest import load_manifest_file
+from hugo.providers import ModelCapabilities, ProviderClient
+from hugo.server.manager import SessionManager
+from hugo.sessions import SessionRecord
 
 
 @pytest.fixture(autouse=True)
@@ -29,11 +29,11 @@ def _isolate_state_dir(tmp_path, monkeypatch):
     """Isolate the global state/secret dir for every test here.
 
     The `SessionManager` tests build a real `SecretStore()`, which defaults to the developer's
-    global state dir (`~/.config/coworker`) unless `COWORKER_STATE_DIR` is set — so without this a
+    global state dir (`~/.config/hugo`) unless `HUGO_STATE_DIR` is set — so without this a
     test's `secrets.put("github:default", …)` would write a fake token into the real secret store.
     Pin it at a throwaway dir. (Harmless for the pure store/resolver tests that use explicit paths.)
     """
-    monkeypatch.setenv("COWORKER_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("HUGO_STATE_DIR", str(tmp_path / "state"))
 
 
 class ScriptedProvider(ProviderClient):

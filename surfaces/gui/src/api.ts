@@ -1,22 +1,22 @@
 import type { SessionInfo, WsEvent } from "./types";
 
-declare const __COWORKER_DEV_TOKEN__: string;
+declare const __HUGO_DEV_TOKEN__: string;
 
-// Endpoint resolution order: runtime-injected globals (Tauri sets `window.__COWORKER_HTTP__`
+// Endpoint resolution order: runtime-injected globals (Tauri sets `window.__HUGO_HTTP__`
 // for its dynamically-chosen sidecar port) → Vite env → the 127.0.0.1:8765 dev default. This
 // keeps a single codebase: browser `npm run dev` hits 8765; the desktop shell hits its sidecar.
 const httpBase = (): string =>
-  (globalThis as any).__COWORKER_HTTP__ ||
-  (import.meta as any).env?.VITE_COWORKER_HTTP ||
+  (globalThis as any).__HUGO_HTTP__ ||
+  (import.meta as any).env?.VITE_HUGO_HTTP ||
   "http://127.0.0.1:8765";
 const wsBase = (): string =>
-  (globalThis as any).__COWORKER_WS__ ||
-  (import.meta as any).env?.VITE_COWORKER_WS ||
+  (globalThis as any).__HUGO_WS__ ||
+  (import.meta as any).env?.VITE_HUGO_WS ||
   "ws://127.0.0.1:8765";
 const apiToken = (): string =>
-  (globalThis as any).__COWORKER_API_TOKEN__ ||
-  (import.meta as any).env?.VITE_COWORKER_API_TOKEN ||
-  (typeof __COWORKER_DEV_TOKEN__ === "string" ? __COWORKER_DEV_TOKEN__ : "");
+  (globalThis as any).__HUGO_API_TOKEN__ ||
+  (import.meta as any).env?.VITE_HUGO_API_TOKEN ||
+  (typeof __HUGO_DEV_TOKEN__ === "string" ? __HUGO_DEV_TOKEN__ : "");
 
 // All local REST calls pass through this module, so a module-local wrapper applies launch
 // authentication without asking every endpoint helper to remember the security header.
@@ -26,14 +26,14 @@ const fetch = (
 ): Promise<Response> => {
   const headers = new Headers(init.headers);
   const token = apiToken();
-  if (token) headers.set("X-OpenWorker-Token", token);
+  if (token) headers.set("X-Hugo-Token", token);
   return globalThis.fetch(input, { ...init, headers });
 };
 
 const openWebSocket = (url: string): WebSocket => {
   const token = apiToken();
   return token
-    ? new WebSocket(url, ["openworker", token])
+    ? new WebSocket(url, ["hugo", token])
     : new WebSocket(url);
 };
 
@@ -93,6 +93,16 @@ export async function openWorkspace(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path, create }),
+  });
+  return res.json();
+}
+
+/** Open a workspace / session folder in the OS file manager (Finder / Explorer / xdg-open). */
+export async function revealFolder(path: string): Promise<{ ok: boolean; error?: string }> {
+  const res = await fetch(`${httpBase()}/v1/workspaces/reveal`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
   });
   return res.json();
 }
@@ -823,14 +833,14 @@ export async function setNavLayout(
 
 // Fired after a cloud sign-in/out completes so the account row (§26) refreshes without
 // waiting for the next window focus.
-export const CLOUD_CHANGED = "coworker:cloud-changed";
+export const CLOUD_CHANGED = "hugo:cloud-changed";
 export function announceCloudChanged() {
   window.dispatchEvent(new CustomEvent(CLOUD_CHANGED));
 }
 
 // Fired the first time Inbox machinery is engaged (an item parks, or a session goes
 // Unattended) — the account row's inbox chip unlocks stickily on it (§26).
-export const INBOX_UNLOCK = "coworker:inbox-unlock";
+export const INBOX_UNLOCK = "hugo:inbox-unlock";
 export function announceInboxUnlock() {
   window.dispatchEvent(new CustomEvent(INBOX_UNLOCK));
 }
@@ -839,7 +849,7 @@ export function announceInboxUnlock() {
 
 // Fired after any persona mutation (enable/disable/install/delete) so always-mounted
 // consumers (the sidebar's new-session picker) refetch instead of going stale.
-export const PERSONAS_CHANGED = "coworker:personas-changed";
+export const PERSONAS_CHANGED = "hugo:personas-changed";
 function announcePersonasChanged() {
   window.dispatchEvent(new CustomEvent(PERSONAS_CHANGED));
 }
@@ -931,7 +941,7 @@ export async function getCloudGallery(): Promise<{
   return res.json();
 }
 
-// Solo page for one gallery coworker. `capabilities` is the desktop's own
+// Solo page for one gallery hugo. `capabilities` is the desktop's own
 // consent summary derived from the manifest (same parser as install), so the
 // page shows exactly what installing would ask the user to approve.
 export interface GalleryDetail {
@@ -1588,7 +1598,7 @@ export async function getAutomations(): Promise<Automation[]> {
 
 // Fired after any automation mutation the sidebar should reflect immediately
 // (mark-seen, create, delete) — its poll covers the rest.
-export const AUTOMATIONS_CHANGED = "coworker:automations-changed";
+export const AUTOMATIONS_CHANGED = "hugo:automations-changed";
 export function announceAutomationsChanged() {
   window.dispatchEvent(new CustomEvent(AUTOMATIONS_CHANGED));
 }

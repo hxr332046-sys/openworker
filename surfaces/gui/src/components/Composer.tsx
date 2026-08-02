@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import type { Attachment, SessionUsage } from "../types";
 import { isPdfFile, readFile } from "../attach";
 import { getSettings, inspectPdf, sessionSkills, type SessionSkillRow } from "../api";
-import { formatTokens, totalTokens } from "../usage";
+import { formatCacheHit, formatTokens, totalTokens } from "../usage";
 import { Dropdown, type Option } from "./Dropdown";
 import { Icon } from "./Icon";
 import { Toggle } from "./Toggle";
@@ -156,9 +156,11 @@ export function Composer(props: Props) {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    const max = parseFloat(getComputedStyle(el).lineHeight || "22") * 4;
-    const next = Math.min(el.scrollHeight, max);
-    el.style.height = `${Math.max(next, 24)}px`;
+    const line = parseFloat(getComputedStyle(el).lineHeight || "22") || 22;
+    const min = Math.max(72, line * 3); // empty / short drafts stay ~3 lines tall
+    const max = line * 7;
+    const next = Math.min(Math.max(el.scrollHeight, min), max);
+    el.style.height = `${next}px`;
     el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
   }, [text]);
 
@@ -200,8 +202,8 @@ export function Composer(props: Props) {
       void getDictationStatus().then((status) => status && setDictation(status));
     };
     refresh();
-    window.addEventListener("coworker:voice-input-changed", refresh);
-    return () => window.removeEventListener("coworker:voice-input-changed", refresh);
+    window.addEventListener("hugo:voice-input-changed", refresh);
+    return () => window.removeEventListener("hugo:voice-input-changed", refresh);
   }, []);
 
   useEffect(() => {
@@ -518,7 +520,7 @@ export function Composer(props: Props) {
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
           onPaste={onPaste}
-          rows={1}
+          rows={3}
         />
 
         {/* Three-control row (§22): + attach · Mode ⌄ …(right)… model (fresh only) · send */}
@@ -708,13 +710,14 @@ function UsageChip({
   const showBar = pct !== null && contextBar === true;
   const labelFor = (id: string) =>
     id === "unknown" ? "未知模型" : modelLabels?.[id] || shortModel(id);
-  // One field per line, session-summed (owner ask 2026-07-28). Values are cumulative
-  // across the whole session, never just the last turn; "Input" is the fresh
-  // (uncached) share — the cached share sits in the cache rows at its own price.
-  const stat = (label: string, value: number) => (
+  // One field per line, session-summed. Values are cumulative across the whole session;
+  // "未缓存输入" is the fresh share — cached tokens sit in their own rows.
+  const stat = (label: string, value: string | number) => (
     <div className="flex items-baseline justify-between text-[11.5px] leading-snug">
       <span className="text-faint">{label}</span>
-      <span className="text-ink tabular-nums">{formatTokens(value)}</span>
+      <span className="text-ink tabular-nums">
+        {typeof value === "number" ? formatTokens(value) : value}
+      </span>
     </div>
   );
   return (
@@ -724,17 +727,14 @@ function UsageChip({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="Token usage"
+        aria-label="Token 用量"
         title={
           showBar
-            ? `Context window ${pct}% full · ${formatTokens(total)} tokens this session`
-            : `Token usage this session: ${formatTokens(total)}`
+            ? `上下文窗口已用 ${pct}% · 本会话 ${formatTokens(total)} tokens`
+            : `本会话 Token 用量：${formatTokens(total)}`
         }
         data-testid="usage-chip"
       >
-        {/* The bar is the context-window fill; pairing it with the session TOTAL read as
-            "total is N% of the window", which it never was. Bar alone when we have a
-            window, the session total only when we don't (so the chip is never empty). */}
         {showBar ? (
           <span className="w-12 h-1.5 rounded-full bg-line overflow-hidden" aria-hidden="true">
             <span
@@ -756,8 +756,8 @@ function UsageChip({
           >
             {contextWindow ? (
               <div className="mb-2.5">
-                <div className="text-[10.5px] uppercase tracking-[0.06em] text-faint font-semibold mb-1">
-                  Context window
+                <div className="text-[10.5px] tracking-[0.06em] text-faint font-semibold mb-1">
+                  上下文窗口
                 </div>
                 <div className="h-1.5 rounded-full bg-line overflow-hidden">
                   <div
@@ -766,16 +766,16 @@ function UsageChip({
                   />
                 </div>
                 <div className="mt-1 text-[11.5px] text-muted tabular-nums">
-                  {formatTokens(usage.context)} of {formatTokens(contextWindow)} · {pct}%
+                  {formatTokens(usage.context)} / {formatTokens(contextWindow)} · {pct}%
                 </div>
               </div>
             ) : usage.context > 0 ? (
               <div className="mb-2.5 text-[11.5px] text-muted tabular-nums">
-                In context now: {formatTokens(usage.context)} tokens
+                当前上下文：{formatTokens(usage.context)} tokens
               </div>
             ) : null}
-            <div className="text-[10.5px] uppercase tracking-[0.06em] text-faint font-semibold mb-1">
-              会话合计s
+            <div className="text-[10.5px] tracking-[0.06em] text-faint font-semibold mb-1">
+              会话合计
             </div>
             <div className="flex flex-col gap-1.5">
               {Object.entries(usage.byModel).map(([id, t]) => (
@@ -783,33 +783,32 @@ function UsageChip({
                   <div className="text-[12px] text-ink font-medium truncate" title={id}>
                     {labelFor(id)}
                   </div>
-                  {/* Every row is a session sum. With a cache split, the input rows are
-                      the three BILLING CLASSES of input (each priced differently) and
-                      read as components: uncached + cache reads + cache writes = total.
-                      Without one (Ollama, compat vendors), plain "Input" says it all. */}
                   <div className="mt-0.5 flex flex-col gap-0.5">
                     {t.cache_read + t.cache_write > 0 ? (
                       <>
-                        {stat("Uncached input", t.input)}
-                        {stat("Cache reads", t.cache_read)}
-                        {stat("Cache writes", t.cache_write)}
-                        {stat("Total input", t.input + t.cache_read + t.cache_write)}
+                        {stat("未缓存输入", t.input)}
+                        {stat(
+                          "缓存命中",
+                          formatCacheHit(t.cache_read, t.input + t.cache_read + t.cache_write),
+                        )}
+                        {stat("缓存写入", t.cache_write)}
+                        {stat("输入合计", t.input + t.cache_read + t.cache_write)}
                       </>
                     ) : (
-                      stat("Input", t.input)
+                      stat("输入", t.input)
                     )}
-                    {stat("Output", t.output)}
+                    {stat("输出", t.output)}
                   </div>
                 </div>
               ))}
             </div>
             <div className="mt-2 pt-2 border-t border-line flex items-baseline justify-between text-[11.5px]">
-              <span className="text-faint">Total</span>
+              <span className="text-faint">总计</span>
               <span className="text-ink tabular-nums">{formatTokens(total)} tokens</span>
             </div>
             {model && !modelLabels?.[model] && contextWindow === undefined && (
               <div className="mt-1 text-[10.5px] text-faint leading-snug">
-                Context meter unavailable for custom models.
+                自定义模型暂无上下文占用指示。
               </div>
             )}
           </div>

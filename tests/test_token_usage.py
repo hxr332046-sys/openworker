@@ -10,21 +10,21 @@ import asyncio
 from types import SimpleNamespace
 
 import aisuite as ai
-from coworker.engine import TurnEngine
-from coworker.events import EventType
-from coworker.permissions import PermissionEngine
-from coworker.providers import (
+from hugo.engine import TurnEngine
+from hugo.events import EventType
+from hugo.permissions import PermissionEngine
+from hugo.providers import (
     AssistantTurn,
     ModelCapabilities,
     ProviderClient,
 )
-from coworker.providers.anthropic_provider import AnthropicProvider
-from coworker.providers.base import TokenUsage
-from coworker.providers.bedrock_provider import _BedrockConverseClient
-from coworker.providers.gemini_provider import GeminiProvider
-from coworker.providers.matrix import model_context_windows
-from coworker.providers.openai_provider import OpenAIProvider
-from coworker.tools import ToolRegistry
+from hugo.providers.anthropic_provider import AnthropicProvider
+from hugo.providers.base import TokenUsage
+from hugo.providers.bedrock_provider import _BedrockConverseClient
+from hugo.providers.gemini_provider import GeminiProvider
+from hugo.providers.matrix import model_context_windows
+from hugo.providers.openai_provider import OpenAIProvider
+from hugo.tools import ToolRegistry
 
 
 def _final_turn(chunks):
@@ -352,5 +352,7 @@ def test_outbound_messages_strip_usage_sidecar(tmp_path):
 def test_model_context_windows_covers_verified_entries_only():
     windows = model_context_windows()
     assert windows["anthropic:claude-fable-5"] == 1_000_000
+    assert windows["deepseek:deepseek-v4-flash"] == 1_000_000
+    assert windows["deepseek:deepseek-v4-pro"] == 1_000_000
     assert "together:thinkingmachines/Inkling" not in windows  # unverified stays absent
     assert all(isinstance(v, int) and v > 0 for v in windows.values())

@@ -57,7 +57,7 @@ export function humanizeTool(name: string, args: any): HumanLine {
       return { pre: "查看了最近的 Git 历史" };
     case "todo_write": {
       // `todos` is current; `items` renders histories from before the rename (the old
-      // key breaks Together's GLM-5.2 chat template — see coworker/tools/todo.py).
+      // key breaks Together's GLM-5.2 chat template — see hugo/tools/todo.py).
       const items = Array.isArray(a.todos) ? a.todos : Array.isArray(a.items) ? a.items : [];
       if (items.length === 1) {
         const it = items[0] || {};
@@ -91,7 +91,7 @@ export function humanizeTool(name: string, args: any): HumanLine {
     case "load_skill":
       // SKILLS-SPEC §4.1 #4 — the trust line: the transcript always shows the moment a
       // skill's instructions were picked up, model-invoked or forced via /skill.
-      return { pre: "使用了 Skill：", obj: String(a.name ?? "") };
+      return { pre: "使用了技能：", obj: String(a.name ?? "") };
     case "ask_user":
       return { pre: "向你提问" };
     case "propose_plan":
@@ -138,8 +138,8 @@ export function humanizeApprovalTitle(name: string, args: any): HumanLine {
     case "save_skill":
       // SKILLS-SPEC §5.2/§7: "Add", never "install"; destination is "your skills".
       return a.name
-        ? { pre: "添加 Skill ", obj: String(a.name), post: " 到你的 Skills" }
-        : { pre: "添加一个 Skill 到你的 Skills" };
+        ? { pre: "添加技能 ", obj: String(a.name), post: " 到你的技能库" }
+        : { pre: "添加技能到你的技能库" };
     default:
       return { pre: `使用 ${name}` };
   }

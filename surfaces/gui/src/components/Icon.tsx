@@ -13,9 +13,11 @@ export type IconName =
   | "search"
   | "folder"
   | "folderPlus"
+  | "monitor"
   | "plus"
   | "clock"
   | "sliders"
+  | "palette"
   | "gear"
   | "inbox"
   | "code"
@@ -123,6 +125,14 @@ export function Icon({
           <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9l-.81-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
         </svg>
       );
+    case "monitor":
+      // Desktop display — used for "本地任务" in the session-row hover preview.
+      return (
+        <svg {...s}>
+          <rect x="3.5" y="4.5" width="17" height="12" rx="1.8" />
+          <path d="M8.5 19.5h7M12 16.5v3" />
+        </svg>
+      );
     case "shield":
       return (
         <svg {...s}>
@@ -211,6 +221,17 @@ export function Icon({
           <path d="M4 8h10M18 8h2M4 16h2M10 16h10" />
           <circle cx="16" cy="8" r="2" />
           <circle cx="8" cy="16" r="2" />
+        </svg>
+      );
+    case "palette":
+      // Style / color-scheme picker (topbar).
+      return (
+        <svg {...s}>
+          <path d="M12 3.5a8.5 8.5 0 1 0 0 17h1.2a2.3 2.3 0 0 0 0-4.6H12a1.4 1.4 0 1 1 0-2.8h4.8A8.5 8.5 0 0 0 12 3.5z" />
+          <circle cx="7.2" cy="10" r="1.1" fill="currentColor" stroke="none" />
+          <circle cx="9.2" cy="7.2" r="1.1" fill="currentColor" stroke="none" />
+          <circle cx="12.8" cy="6.6" r="1.1" fill="currentColor" stroke="none" />
+          <circle cx="15.8" cy="8.8" r="1.1" fill="currentColor" stroke="none" />
         </svg>
       );
     case "gear":

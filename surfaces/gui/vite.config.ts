@@ -12,23 +12,44 @@ import path from "node:path";
 export default defineConfig(({ command }) => {
   let devToken = "";
   if (command === "serve") {
-    const state =
-      process.env.COWORKER_STATE_DIR ||
-      (process.platform === "win32"
+    const candidates = [
+      process.env.HUGO_STATE_DIR,
+      process.env.COWORKER_STATE_DIR,
+      process.platform === "win32"
+        ? path.join(process.env.APPDATA || os.homedir(), "hugo")
+        : path.join(os.homedir(), ".config", "hugo"),
+      process.platform === "win32"
         ? path.join(process.env.APPDATA || os.homedir(), "coworker")
-        : path.join(os.homedir(), ".config", "coworker"));
-    try {
-      devToken = fs.readFileSync(path.join(state, "sidecar-8765.token"), "utf8").trim();
-    } catch {
-      // The Tauri dev shell injects its in-memory token at runtime. Plain browser dev
-      // shows the normal startup retry until the standalone server/token file exists.
+        : path.join(os.homedir(), ".config", "coworker"),
+    ].filter(Boolean) as string[];
+    for (const state of candidates) {
+      try {
+        devToken = fs.readFileSync(path.join(state, "sidecar-8765.token"), "utf8").trim();
+        if (devToken) break;
+      } catch {
+        // try next candidate
+      }
     }
+    // The Tauri dev shell injects its in-memory token at runtime. Plain browser dev
+    // shows the normal startup retry until the standalone server/token file exists.
   }
   return {
     base: "./",
     plugins: [react()],
-    server: { port: 1420, strictPort: true },
-    define: { __COWORKER_DEV_TOKEN__: JSON.stringify(devToken) },
+    server: {
+      port: 1430,
+      strictPort: true,
+      // Cargo locks files under src-tauri/target while linking; Vite watching them
+      // crashes with EBUSY on Windows and kills tauri's beforeDevCommand.
+      watch: {
+        ignored: [
+          "**/src-tauri/**",
+          "**/target/**",
+          path.resolve(__dirname, "src-tauri"),
+        ],
+      },
+    },
+    define: { __HUGO_DEV_TOKEN__: JSON.stringify(devToken) },
     // Tauri CLI looks for these; harmless for the browser build.
     clearScreen: false,
     envPrefix: ["VITE_", "TAURI_"],

@@ -30,10 +30,10 @@ const BTN_ACCENT =
   "text-[12.5px] px-3 py-2 rounded-lg bg-accent text-white shrink-0 disabled:opacity-40";
 const CHIP = "text-[10.5px] px-1.5 py-0.5 rounded border border-line text-muted";
 
-type Source = "all" | "openworker" | "team";
+type Source = "all" | "hugo" | "team";
 
 function sourceOf(p: GalleryPersona): Exclude<Source, "all"> {
-  return p.publisher === "OpenWorker" || p.publisher === "Hugo" ? "openworker" : "team";
+  return p.publisher === "Hugo" || p.publisher === "Hugo" ? "hugo" : "team";
 }
 
 function ConnectorChip({ name }: { name: string }) {
@@ -144,7 +144,7 @@ export function GalleryModal({
         {(
           [
             ["all", "全部"],
-            ["openworker", "来自 Hugo"],
+            ["hugo", "来自 Hugo"],
             ["team", "来自团队"],
           ] as [Source, string][]
         ).map(([key, label]) => (

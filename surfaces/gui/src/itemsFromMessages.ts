@@ -6,7 +6,8 @@
 // generalizes to any connector via the registry — no Slack special-casing here.
 
 import type { ConversationMessage } from "./api";
-import type { Attachment, Item } from "./types";
+import type { Attachment, Item, TurnUsage } from "./types";
+import { mergeTurnUsage, parseTurnUsage } from "./usage";
 
 export function itemsFromMessages(messages: ConversationMessage[]): Item[] {
   const items: Item[] = [];
@@ -24,8 +25,29 @@ export function itemsFromMessages(messages: ConversationMessage[]): Item[] {
       if (hidden > 0) hiddenCounts[m.tool_call_id] = hidden;
     }
   }
+
+  // Per user-turn token sum (all round-trips including tool iterations), stamped onto
+  // the final assistant answer when the turn boundary closes.
+  let turnUsage: TurnUsage | null = null;
+  let lastAssistantIdx = -1;
+  const stampTurnUsage = () => {
+    if (!turnUsage) {
+      lastAssistantIdx = -1;
+      return;
+    }
+    if (lastAssistantIdx >= 0) {
+      const cur = items[lastAssistantIdx];
+      if (cur.kind === "assistant") items[lastAssistantIdx] = { ...cur, usage: turnUsage };
+    } else {
+      items.push({ kind: "assistant", text: "", usage: turnUsage });
+    }
+    turnUsage = null;
+    lastAssistantIdx = -1;
+  };
+
   for (const m of messages || []) {
     if (m.role === "user") {
+      stampTurnUsage();
       // Connector message → structured card; the framed `content` stays for the model, but display
       // renders from the source sidecar.
       if (m.source?.connector) {
@@ -40,13 +62,17 @@ export function itemsFromMessages(messages: ConversationMessage[]): Item[] {
       if (typeof m.ts === "number") user.ts = m.ts;
       if (user.text || user.attachments?.length) items.push(user);
     } else if (m.role === "assistant") {
-      if (m.content || m.reasoning)
+      const u = parseTurnUsage(m.usage);
+      if (u) turnUsage = mergeTurnUsage(turnUsage, u);
+      if (m.content || m.reasoning) {
         items.push({
           kind: "assistant",
           text: m.content || "",
           ...(typeof m.ts === "number" ? { ts: m.ts } : {}),
           ...(m.reasoning ? { reasoning: m.reasoning } : {}),
         });
+        lastAssistantIdx = items.length - 1;
+      }
       for (const tc of m.tool_calls || []) {
         let args: any = {};
         try {
@@ -67,6 +93,7 @@ export function itemsFromMessages(messages: ConversationMessage[]): Item[] {
         });
       }
     } else if (m.role === "notice") {
+      stampTurnUsage();
       // Persisted markers (engine `_append_notice`): error/interrupted/model-switch survive
       // reload exactly like the live view rendered them. An error notice is retriable —
       // the Transcript only offers the button when it's the transcript tail.
@@ -78,11 +105,12 @@ export function itemsFromMessages(messages: ConversationMessage[]): Item[] {
             : m.kind === "compacted"
               ? // The subtle "compacted here" divider (OPE-27) — the transcript itself is intact.
                 { kind: "notice", tone: "info", text: m.text || "上下文已压缩" }
-              : { kind: "notice", tone: "warn", text: "Error: " + (m.text || "unknown"), retriable: true },
+              : { kind: "notice", tone: "warn", text: "错误：" + (m.text || "未知"), retriable: true },
       );
     }
     // system messages are omitted; tool-result messages are folded into the tool row above
   }
+  stampTurnUsage();
   return items;
 }
 

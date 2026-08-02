@@ -1,7 +1,7 @@
-# coworker GUI (React + Tauri)
+# hugo GUI (React + Tauri)
 
-A thin client of the coworker server (OpenAI-compatible API + WS event/approval stream).
-Same codebase runs in a browser (dev) and as the OpenWorker desktop app.
+A thin client of the hugo server (OpenAI-compatible API + WS event/approval stream).
+Same codebase runs in a browser (dev) and as the Hugo desktop app.
 
 ## First time: bootstrap the Python backend
 
@@ -17,7 +17,7 @@ bash platform/packaging/setup_dev_env.sh   # → platform/.venv (server + this r
    or add one later in the app's Settings):
    ```bash
    cd platform
-   ./.venv/bin/openworker-server --cwd /path/to/your/project --port 8765
+   ./.venv/bin/hugo-server --cwd /path/to/your/project --port 8765
    ```
 2. **Start the UI:**
    ```bash
@@ -27,7 +27,7 @@ bash platform/packaging/setup_dev_env.sh   # → platform/.venv (server + this r
    ```
 
 Open http://localhost:5173. The UI talks to `http://127.0.0.1:8765` (override with
-`VITE_COWORKER_HTTP` / `VITE_COWORKER_WS`). Start the server before Vite so the
+`VITE_HUGO_HTTP` / `VITE_HUGO_WS`). Start the server before Vite so the
 UI can read its per-launch token from `<state-dir>/sidecar-8765.token`; restart
 Vite if the server is restarted.
 
@@ -35,7 +35,7 @@ Vite if the server is restarted.
 
 The Tauri shell wraps the same UI and supervises the Python server itself — no separate
 terminal. It needs the Rust toolchain (`rustup`) plus the venv from the bootstrap step;
-in dev it finds the server at `platform/.venv/bin/openworker-server` automatically (a
+in dev it finds the server at `platform/.venv/bin/hugo-server` automatically (a
 packaged sidecar binary is only produced by the release scripts in `platform/packaging/`).
 
 ```bash

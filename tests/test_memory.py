@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import aisuite as ai
-from coworker.conversations import ConversationStore
-from coworker.memory import Scope, SQLiteMemoryStore, format_memories, memory_tools
-from coworker.sessions import SessionRecord
-from coworker.tools import ToolRegistry
+from hugo.conversations import ConversationStore
+from hugo.memory import Scope, SQLiteMemoryStore, format_memories, memory_tools
+from hugo.sessions import SessionRecord
+from hugo.tools import ToolRegistry
 
 
 def _store(tmp_path):
@@ -139,7 +139,7 @@ class _StubProvider:
 
 
 def test_build_code_engine_injects_memory(tmp_path):
-    from coworker.agent import build_code_engine
+    from hugo.agent import build_code_engine
 
     workspace = str(tmp_path.resolve())
     store = SQLiteMemoryStore(tmp_path / "mem.db")

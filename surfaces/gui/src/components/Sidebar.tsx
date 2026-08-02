@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   announceCloudChanged,
   AUTOMATIONS_CHANGED,
@@ -11,6 +11,7 @@ import {
   getSettings,
   INBOX_UNLOCK,
   PERSONAS_CHANGED,
+  revealFolder,
   setNavLayout,
   waitForCloudSignIn,
   type Automation,
@@ -127,6 +128,8 @@ interface Props {
   onDeleteSession: (id: string) => void;
   onArchiveSession: (id: string, archived: boolean) => void;
   onTogglePin: (id: string, pinned: boolean) => void;
+  // Open the session and land on the rail's Access / files panel ("文件管理").
+  onManageFiles: (id: string, workspace: string, agent: string) => void;
   onManage: () => void;
   // Grouped-nav gear + New-session menu's "管理角色…" entry points (§7).
   onOpenPersona: (id: string) => void;
@@ -166,6 +169,28 @@ const compactAge = (iso?: string | null): string => {
   const months = Math.floor(days / 30);
   if (days < 365) return `${months}mo`;
   return `${Math.floor(days / 365)}y`;
+};
+
+// Hover-preview timestamp: "刚刚" / "今天 14:30" / "昨天 12:14" / "3月5日 09:01" / "2025/3/5 09:01".
+const previewUpdatedAt = (iso?: string | null): string => {
+  if (!iso) return "";
+  const then = new Date(iso);
+  if (Number.isNaN(then.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const hm = `${pad(then.getHours())}:${pad(then.getMinutes())}`;
+  const now = new Date();
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const dayDiff = Math.round((startOf(now) - startOf(then)) / 86_400_000);
+  if (dayDiff === 0) {
+    const mins = Math.floor((Date.now() - then.getTime()) / 60_000);
+    if (mins < 1) return "刚刚";
+    return `今天 ${hm}`;
+  }
+  if (dayDiff === 1) return `昨天 ${hm}`;
+  if (then.getFullYear() === now.getFullYear()) {
+    return `${then.getMonth() + 1}月${then.getDate()}日 ${hm}`;
+  }
+  return `${then.getFullYear()}/${then.getMonth() + 1}/${then.getDate()} ${hm}`;
 };
 
 // Sessions shown per group before "显示更多" comes from Settings (sessions_peek, default 5).
@@ -226,14 +251,86 @@ export function Sidebar(props: Props) {
     left: number;
     anchor: HTMLElement;
   } | null>(null);
+  // Hover preview card to the right of a session row (replaces the native title tooltip).
+  const [rowPreview, setRowPreview] = useState<{
+    id: string;
+    top: number;
+    left: number;
+    title: string;
+    workspace: string;
+    pinned: boolean;
+    origin?: string;
+    originLabel?: string;
+    updatedAt: string | null;
+  } | null>(null);
+  const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previewHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearPreviewTimer = () => {
+    if (previewTimerRef.current) {
+      clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+  };
+  const clearPreviewHideTimer = () => {
+    if (previewHideTimerRef.current) {
+      clearTimeout(previewHideTimerRef.current);
+      previewHideTimerRef.current = null;
+    }
+  };
+  const hideRowPreview = () => {
+    clearPreviewTimer();
+    clearPreviewHideTimer();
+    setRowPreview(null);
+  };
+  // Slight delay so the pointer can travel from the row into the preview (pin button).
+  const scheduleHideRowPreview = () => {
+    clearPreviewHideTimer();
+    previewHideTimerRef.current = setTimeout(() => {
+      previewHideTimerRef.current = null;
+      clearPreviewTimer();
+      setRowPreview(null);
+    }, 160);
+  };
+  const scheduleRowPreview = (s: SessionInfo, title: string, row: HTMLElement) => {
+    clearPreviewTimer();
+    clearPreviewHideTimer();
+    previewTimerRef.current = setTimeout(() => {
+      const r = row.getBoundingClientRect();
+      const CARD_W = 300;
+      const CARD_H = 118;
+      let left = r.right + 10;
+      if (left + CARD_W > window.innerWidth - 8) left = Math.max(8, r.left - CARD_W - 10);
+      let top = r.top + r.height / 2 - CARD_H / 2;
+      top = Math.max(8, Math.min(top, window.innerHeight - CARD_H - 8));
+      setRowPreview({
+        id: s.session_id,
+        top,
+        left,
+        title,
+        workspace: s.workspace || "",
+        pinned: !!s.pinned,
+        origin: s.origin,
+        originLabel: s.origin_label,
+        updatedAt: s.updated_at,
+      });
+    }, 280);
+  };
+  useEffect(
+    () => () => {
+      clearPreviewTimer();
+      clearPreviewHideTimer();
+    },
+    [],
+  );
   const closeRowMenu = () => {
     setRowMenu(null);
     setConfirmDelId(null);
   };
   const openRowMenu = (id: string, anchor: HTMLElement) => {
+    hideRowPreview();
     const r = anchor.getBoundingClientRect();
-    const MENU_W = 160; // w-40
-    const MENU_H = 150; // ~4 items + divider; only used to flip upward near the window bottom
+    const MENU_W = 184; // min-w-[11.5rem] — fits "在资源管理器打开"
+    const MENU_H = 180; // ~5 items + divider; only used to flip upward near the window bottom
     setConfirmDelId(null);
     setRowMenu({
       id,
@@ -260,6 +357,13 @@ export function Sidebar(props: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowMenu]);
+  useEffect(() => {
+    if (!rowPreview) return;
+    const onScroll = () => hideRowPreview();
+    window.addEventListener("scroll", onScroll, true);
+    return () => window.removeEventListener("scroll", onScroll, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowPreview]);
   const [showArchived, setShowArchived] = useState(false);
   // Surfaced + enabled personas drive the surface list + family-aware behavior.
   // Refetched on the personas-changed event so an enable/install/delete in Settings
@@ -427,22 +531,42 @@ export function Sidebar(props: Props) {
     .sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || ""));
 
   // Row actions live behind ONE ⋮ kebab per row (FB-011: four hover icons read as clutter) —
-  // the menu offers Rename · Pin/Unpin · Archive/Unarchive · Delete, with the two-step delete
+  // the menu offers 置顶 · 资源管理器 · 文件管理 · 重命名 · 删除, with the two-step delete
   // confirm kept inside it. Shared by BOTH row styles, so the chronological cardRow offers the
-  // same actions as the persona accordion's sessionRow (owner ask 2026-07-09).
+  // same actions as the persona accordion's sessionRow.
   const rowActions = (s: SessionInfo, title: string) => {
     const menuOpen = rowMenu?.id === s.session_id;
-    const item = (testid: string, icon: IconName, label: string, onClick: () => void) => (
+    const hasWorkspace = Boolean(s.workspace?.trim());
+    const item = (
+      testid: string,
+      icon: IconName,
+      label: string,
+      onClick: () => void,
+      opts?: { disabled?: boolean; danger?: boolean },
+    ) => (
       <button
-        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] text-left hover:bg-paper"
+        className={
+          "w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] text-left " +
+          (opts?.disabled
+            ? "opacity-40 cursor-not-allowed"
+            : opts?.danger
+              ? "text-danger hover:bg-paper"
+              : "hover:bg-paper")
+        }
         data-testid={testid}
         role="menuitem"
+        disabled={opts?.disabled}
         onClick={() => {
+          if (opts?.disabled) return;
           closeRowMenu();
           onClick();
         }}
       >
-        <Icon name={icon} size={13} className="shrink-0 text-muted" />
+        <Icon
+          name={icon}
+          size={13}
+          className={"shrink-0 " + (opts?.danger ? "" : "text-muted")}
+        />
         <span className="flex-1">{label}</span>
       </button>
     );
@@ -471,24 +595,40 @@ export function Sidebar(props: Props) {
           <>
             <div className="fixed inset-0 z-40" onClick={closeRowMenu} />
             <div
-              className="fixed z-50 w-40 rounded-xl border border-line bg-panel shadow-xl py-1"
+              className="fixed z-50 min-w-[11.5rem] rounded-xl border border-line bg-panel shadow-xl py-1"
               style={{ top: rowMenu!.top, left: rowMenu!.left }}
               role="menu"
             >
-              {item("row-menu-rename", "pencil", "Rename", () => {
+              {item(
+                "row-menu-pin",
+                "pin",
+                s.pinned ? "取消置顶" : "置顶任务",
+                () => props.onTogglePin(s.session_id, !s.pinned),
+              )}
+              {item(
+                "row-menu-reveal",
+                "folder",
+                "在资源管理器打开",
+                () => {
+                  void revealFolder(s.workspace);
+                },
+                { disabled: !hasWorkspace },
+              )}
+              {item("row-menu-files", "audit", "文件管理", () =>
+                props.onManageFiles(s.session_id, s.workspace || "", s.agent),
+              )}
+              {item("row-menu-rename", "pencil", "重命名", () => {
                 setEditingId(s.session_id);
                 setEditValue(title);
               })}
-              {item("row-menu-pin", "pin", s.pinned ? "Unpin" : "Pin", () =>
-                props.onTogglePin(s.session_id, !s.pinned),
-              )}
-              {item("row-menu-archive", "archive", s.archived ? "Unarchive" : "Archive", () =>
-                props.onArchiveSession(s.session_id, !s.archived),
-              )}
+              {s.archived &&
+                item("row-menu-archive", "archive", "取消归档", () =>
+                  props.onArchiveSession(s.session_id, false),
+                )}
               <div className="h-px bg-line my-1 mx-2" />
               {confirmDelId === s.session_id ? (
                 <button
-                  title="Click again to permanently delete"
+                  title="再点一次以永久删除"
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] text-left font-medium text-danger hover:bg-paper"
                   data-testid="row-menu-delete"
                   role="menuitem"
@@ -508,7 +648,7 @@ export function Sidebar(props: Props) {
                   onClick={() => setConfirmDelId(s.session_id)}
                 >
                   <Icon name="trash" size={13} className="shrink-0" />
-                  <span className="flex-1">删除</span>
+                  <span className="flex-1">删除任务</span>
                 </button>
               )}
             </div>
@@ -517,6 +657,17 @@ export function Sidebar(props: Props) {
       </span>
     );
   };
+
+  // Shared hover / context-menu wiring for session rows: suppress the browser's Refresh/Save/
+  // Print menu, and show the right-side preview card after a short dwell.
+  const rowHoverHandlers = (s: SessionInfo, title: string, editing: boolean) => ({
+    onContextMenu: (e: MouseEvent) => e.preventDefault(),
+    onMouseEnter: (e: MouseEvent<HTMLElement>) => {
+      if (editing || rowMenu?.id === s.session_id) return;
+      scheduleRowPreview(s, title, e.currentTarget);
+    },
+    onMouseLeave: () => scheduleHideRowPreview(),
+  });
 
   // A compact session row (mock §141 grouped/recent rows): one-line title + right-side indicators,
   // with the ⋮ actions kebab revealed on hover. Used in accordion bodies + grouped cards.
@@ -538,10 +689,11 @@ export function Sidebar(props: Props) {
             ? "bg-ink/[0.055]"
             : "hover:bg-panel")
         }
+        data-testid="session-row"
         onClick={() => {
           if (!editing) props.onSelectSession(s.session_id, s.workspace, s.agent);
         }}
-        title={editing ? undefined : title}
+        {...rowHoverHandlers(s, title, editing)}
       >
         {editing ? (
           <input
@@ -610,10 +762,11 @@ export function Sidebar(props: Props) {
             ? "bg-ink/[0.055]"
             : "hover:bg-paper")
         }
-        title={editing ? undefined : title}
+        data-testid="session-row"
         onClick={() => {
           if (!editing) props.onSelectSession(s.session_id, s.workspace, s.agent);
         }}
+        {...rowHoverHandlers(s, title, editing)}
       >
         {/* No leading glyph on session rows (Rohit's call 2026-07-07: the per-session icon
             read as noise in both grouped and chronological). */}
@@ -1279,6 +1432,89 @@ export function Sidebar(props: Props) {
           }}
           onClose={() => setSearchModalOpen(false)}
         />
+      )}
+
+      {/* Session-row hover preview — fixed to the right of the hovered row (caret on the left).
+          Pin on the left is interactive, so the card accepts pointer events; leave is delayed
+          so the cursor can travel from the row into the card. */}
+      {rowPreview && !rowMenu && (
+        <div
+          className="fixed z-50"
+          style={{ top: rowPreview.top, left: rowPreview.left }}
+          data-testid="session-row-preview"
+          role="tooltip"
+          onMouseEnter={clearPreviewHideTimer}
+          onMouseLeave={scheduleHideRowPreview}
+        >
+          <div className="relative max-w-[300px] rounded-xl border border-line bg-panel shadow-xl pl-2 pr-3.5 py-3">
+            <span
+              className="absolute top-1/2 -left-[6px] -translate-y-1/2 w-0 h-0 border-y-[6px] border-y-transparent border-r-[6px] border-r-panel"
+              aria-hidden
+            />
+            <span
+              className="absolute top-1/2 -left-[7px] -translate-y-1/2 w-0 h-0 border-y-[7px] border-y-transparent border-r-[7px] border-r-line"
+              aria-hidden
+            />
+            <div className="flex items-start gap-1.5">
+              <button
+                type="button"
+                className={
+                  "mt-0.5 w-7 h-7 grid place-items-center rounded-lg shrink-0 " +
+                  (rowPreview.pinned
+                    ? "text-ink bg-paper"
+                    : "text-faint hover:text-ink hover:bg-paper")
+                }
+                data-testid="session-row-preview-pin"
+                title={rowPreview.pinned ? "取消置顶" : "置顶任务"}
+                aria-label={rowPreview.pinned ? "取消置顶" : "置顶任务"}
+                aria-pressed={rowPreview.pinned}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const next = !rowPreview.pinned;
+                  props.onTogglePin(rowPreview.id, next);
+                  setRowPreview((cur) => (cur ? { ...cur, pinned: next } : cur));
+                }}
+              >
+                <Icon name="pin" size={14} />
+              </button>
+              <div className="min-w-0 flex-1 pt-0.5">
+                <div className="text-[13px] font-medium text-ink leading-snug mb-2.5 break-words">
+                  {rowPreview.title}
+                </div>
+                <div className="flex items-center gap-2 text-[12px] text-muted mb-1.5 min-w-0">
+                  {rowPreview.origin === "slack" ? (
+                    <>
+                      <ConnectorIcon
+                        connector={{ logo: "slack", brand_color: "#611f69" }}
+                        size={13}
+                      />
+                      <span className="truncate">{rowPreview.originLabel || "Slack"}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Icon name="monitor" size={13} className="shrink-0 text-faint" />
+                      <span className="truncate">本地任务</span>
+                    </>
+                  )}
+                </div>
+                {rowPreview.workspace.trim() ? (
+                  <div className="flex items-center gap-2 text-[12px] text-muted mb-1.5 min-w-0">
+                    <Icon name="folder" size={13} className="shrink-0 text-faint" />
+                    <span className="truncate" title={rowPreview.workspace}>
+                      {rowPreview.workspace}
+                    </span>
+                  </div>
+                ) : null}
+                {previewUpdatedAt(rowPreview.updatedAt) ? (
+                  <div className="flex items-center gap-2 text-[12px] text-muted min-w-0">
+                    <Icon name="clock" size={13} className="shrink-0 text-faint" />
+                    <span className="truncate">更新于 {previewUpdatedAt(rowPreview.updatedAt)}</span>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -12,11 +12,11 @@ import re
 
 import httpx
 
-from coworker.connectors.adapters import SlackAdapter
-from coworker.connectors.base import InteractionEvent, MessageEvent
-from coworker.connectors.config import ConnectorSettings
-from coworker.connectors.gateway import Gateway
-from coworker.interactions import Button
+from hugo.connectors.adapters import SlackAdapter
+from hugo.connectors.base import InteractionEvent, MessageEvent
+from hugo.connectors.config import ConnectorSettings
+from hugo.connectors.gateway import Gateway
+from hugo.interactions import Button
 
 
 def _allow_all() -> dict[str, ConnectorSettings]:

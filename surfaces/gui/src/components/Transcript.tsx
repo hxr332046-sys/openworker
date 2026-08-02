@@ -1,10 +1,11 @@
 import { useState } from "react";
-import type { ApprovalDecision, Item } from "../types";
+import type { ApprovalDecision, Item, TurnUsage } from "../types";
 import { shortArgs } from "./ApprovalCard";
 import { humanizeAsk, humanizeTool, type HumanLine } from "../humanize";
 import { Markdown } from "./Markdown";
 import { ConnectorMessageCard } from "./ConnectorMessageCard";
 import { Icon } from "./Icon";
+import { formatCacheHit, formatTokens } from "../usage";
 
 // Long user pastes swallow the transcript (owner ask 2026-07-30): clamp past a generous
 // threshold with a more…/less… toggle. Normal typed messages never see the control; the
@@ -28,15 +29,23 @@ function ClampedUserText({ text }: { text: string }) {
   );
 }
 
-// Hover affordances for a message bubble (FB-005): copy the raw text + the message's time.
-// Lives in a ZERO-HEIGHT strip under the bubble (absolute, inside the transcript's 20px gap)
-// so revealing it on group-hover never shifts the layout. `ts` is unix seconds — canonical
-// messages carry it, pre-stamp history doesn't, so the time simply omits itself when absent.
+/** Full local stamp: `2026-08-02 13:56:04`. */
+function formatFullTs(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +
+    `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  );
+}
+
+// Always-visible copy + full timestamp under a message bubble. `ts` is unix seconds —
+// canonical messages carry it; pre-stamp history omits the time.
 function BubbleMeta({ text, ts, align }: { text: string; ts?: number; align: "left" | "right" }) {
   const [copied, setCopied] = useState(false);
   const when = typeof ts === "number" ? new Date(ts * 1000) : null;
+  const stamp = when ? formatFullTs(when) : null;
   const copy = () => {
-    // "Copied" only after the write actually lands — WebKit can reject outside a
+    // "已复制" only after the write actually lands — WebKit can reject outside a
     // trusted gesture, and claiming success on a silent no-op would gaslight the user.
     navigator.clipboard
       ?.writeText(text)
@@ -47,27 +56,48 @@ function BubbleMeta({ text, ts, align }: { text: string; ts?: number; align: "le
       .catch(() => {});
   };
   return (
-    <div className="relative h-0 select-none">
-      <div
-        className={
-          "absolute top-1 flex items-center gap-1.5 text-[10.5px] leading-none text-faint whitespace-nowrap opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity " +
-          (align === "right" ? "right-0" : "left-0")
-        }
+    <div
+      className={
+        "mt-1.5 flex items-center gap-1.5 text-[10.5px] leading-none text-faint whitespace-nowrap select-none " +
+        (align === "right" ? "justify-end" : "justify-start")
+      }
+    >
+      <button
+        className="flex items-center cursor-pointer hover:text-muted"
+        data-testid="bubble-copy"
+        title="复制消息"
+        onClick={copy}
       >
-        <button
-          className="flex items-center cursor-pointer hover:text-muted"
-          data-testid="bubble-copy"
-          title="Copy message"
-          onClick={copy}
-        >
-          {copied ? "Copied" : <Icon name="copy" size={11} />}
-        </button>
-        {when && (
-          <span data-testid="bubble-ts" title={when.toLocaleString()}>
-            {when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-          </span>
-        )}
-      </div>
+        {copied ? "已复制" : <Icon name="copy" size={11} />}
+      </button>
+      {stamp && (
+        <span data-testid="bubble-ts" title={stamp}>
+          {stamp}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Quiet per-turn token line under an assistant answer (after the turn completes). */
+export function TurnUsageLine({ usage }: { usage: TurnUsage }) {
+  const hasCache = usage.cache_read + usage.cache_write > 0;
+  const inputTotal = usage.input + usage.cache_read + usage.cache_write;
+  const bits: string[] = [];
+  if (hasCache) {
+    bits.push(`输入 ${formatTokens(inputTotal)}`);
+    bits.push(`缓存命中 ${formatCacheHit(usage.cache_read, inputTotal)}`);
+    if (usage.cache_write > 0) bits.push(`缓存写入 ${formatTokens(usage.cache_write)}`);
+  } else {
+    bits.push(`输入 ${formatTokens(usage.input)}`);
+  }
+  bits.push(`输出 ${formatTokens(usage.output)}`);
+  return (
+    <div
+      className="mt-1.5 text-[11px] leading-snug text-faint tabular-nums select-none"
+      data-testid="turn-usage"
+    >
+      本轮 Token · {bits.join(" · ")}
     </div>
   );
 }
@@ -439,13 +469,22 @@ export function Transcript({ items, running, streamingText, onRetry }: Props) {
               return (
                 <div key={bi}>
                   <ThinkingBlock text={item.reasoning} />
+                  {item.usage && <TurnUsageLine usage={item.usage} />}
+                </div>
+              );
+            // Tool-only turn that still reported usage — no answer bubble, just the meter.
+            if (!item.text && item.usage)
+              return (
+                <div key={bi}>
+                  <TurnUsageLine usage={item.usage} />
                 </div>
               );
             return (
               <div className="group bubble-assistant" key={bi}>
-                <div className="who">assistant</div>
+                <div className="who">助手</div>
                 {item.reasoning && <ThinkingBlock text={item.reasoning} />}
                 <Markdown text={item.text} />
+                {item.usage && <TurnUsageLine usage={item.usage} />}
                 <BubbleMeta text={item.text} ts={item.ts} align="left" />
               </div>
             );

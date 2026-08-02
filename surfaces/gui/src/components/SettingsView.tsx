@@ -162,7 +162,7 @@ function VoiceInputSection() {
 
   const publish = (next: DictationStatus) => {
     setStatus(next);
-    window.dispatchEvent(new CustomEvent("coworker:voice-input-changed", { detail: next }));
+    window.dispatchEvent(new CustomEvent("hugo:voice-input-changed", { detail: next }));
   };
 
   useEffect(() => {
@@ -416,7 +416,7 @@ function AppearanceSection() {
   const toggleKeep = async (v: boolean) => setKeep(!!(await setKeepAwake(v)));
   const runSetupAgain = async () => {
     await setOnboarded(false);
-    window.dispatchEvent(new CustomEvent("coworker:open-onboarding"));
+    window.dispatchEvent(new CustomEvent("hugo:open-onboarding"));
   };
 
   return (
@@ -502,7 +502,7 @@ function TrustedWorkspacesCard() {
     <div className={CARD + " p-4 mb-4"} data-testid="trusted-workspaces-card">
       <div className={FIELD_LABEL}>受信任工作区</div>
       <div className={FIELD_HELP}>
-        受信任的项目可在 .coworker/config.toml 中管理命令权限。
+        受信任的项目可在 .hugo/config.toml 中管理命令权限。
       </div>
       {workspaces === null ? (
         <div className="text-[12px] text-muted mt-3">加载中…</div>

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { addTurnUsage, emptyUsage, formatTokens, totalTokens, usageFromMessages } from "./usage";
+import {
+  addTurnUsage,
+  emptyUsage,
+  formatCacheHit,
+  formatTokens,
+  mergeTurnUsage,
+  parseTurnUsage,
+  totalTokens,
+  usageFromMessages,
+} from "./usage";
 
 const turn = (over: Record<string, unknown> = {}) => ({
   model: "anthropic:claude-fable-5",
@@ -46,6 +55,21 @@ describe("addTurnUsage", () => {
   });
 });
 
+describe("parseTurnUsage / mergeTurnUsage", () => {
+  it("parses and sums round-trips", () => {
+    expect(parseTurnUsage(null)).toBeNull();
+    const a = parseTurnUsage(turn());
+    const b = parseTurnUsage(turn({ input: 40, output: 5, cache_read: 200, cache_write: 0 }));
+    expect(mergeTurnUsage(a, b)).toEqual({
+      model: "anthropic:claude-fable-5",
+      input: 140,
+      output: 25,
+      cache_read: 250,
+      cache_write: 10,
+    });
+  });
+});
+
 describe("usageFromMessages", () => {
   it("folds assistant usage sidecars and ignores everything else", () => {
     const u = usageFromMessages([
@@ -74,5 +98,11 @@ describe("totalTokens / formatTokens", () => {
     expect(formatTokens(982_000)).toBe("982k");
     expect(formatTokens(1_240_000)).toBe("1.24M");
     expect(formatTokens(NaN)).toBe("0");
+  });
+
+  it("formats cache hit with share of prompt-side total", () => {
+    expect(formatCacheHit(129_000, 143_000)).toBe("129k(90%)");
+    expect(formatCacheHit(8_000, 10_000)).toBe("8k(80%)");
+    expect(formatCacheHit(0, 1000)).toBe("0");
   });
 });

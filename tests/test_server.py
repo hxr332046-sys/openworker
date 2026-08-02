@@ -5,14 +5,14 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from coworker.providers import (
+from hugo.providers import (
     AssistantTurn,
     ModelCapabilities,
     ProviderClient,
     ToolCall,
 )
-from coworker.server import SessionManager, create_app
-from coworker.sessions import SessionRecord
+from hugo.server import SessionManager, create_app
+from hugo.sessions import SessionRecord
 
 
 class ScriptedProvider(ProviderClient):
@@ -75,7 +75,7 @@ def test_agents_and_memory_rest(tmp_path):
 
 
 def test_disable_persona_archives_its_sessions(tmp_path):
-    """Disable = "put this coworker and its history away": the persona's real sessions are
+    """Disable = "put this hugo and its history away": the persona's real sessions are
     archived atomically server-side (so its sidebar section disappears with it), internal
     __run__ threads and other personas are untouched, and re-enable never unarchives."""
     manager = SessionManager(workspace=tmp_path, provider=ScriptedProvider([]))
@@ -208,7 +208,7 @@ def test_artifact_read_rejects_path_escape(tmp_path):
         "/v1/sessions/unknown/artifacts/read", params={"path": "../outside.md"}
     ).json()
     assert escaped["ok"] is False
-    assert "escapes" in escaped["error"]
+    assert escaped["error"] in ("PATH_OUT_OF_ROOTS",) or "escapes" in escaped["error"]
 
 
 def test_sessions_hide_scheduled_internal_runs(tmp_path):
@@ -351,8 +351,8 @@ def test_ws_simple_turn(tmp_path):
 
 
 def test_ws_rejects_oversized_message(tmp_path):
-    from coworker.server import app as app_mod
-    from coworker.attachments import MAX_ATTACHMENTS
+    from hugo.server import app as app_mod
+    from hugo.attachments import MAX_ATTACHMENTS
 
     client = _client(tmp_path, [_text("should not run")])
     with client.websocket_connect("/ws/session/big") as ws:
@@ -454,7 +454,7 @@ def test_ws_allows_only_one_inflight_turn_per_session(tmp_path):
 
 
 def test_ws_rate_limits_inbound_frames(tmp_path):
-    from coworker.server import app as app_mod
+    from hugo.server import app as app_mod
     from starlette.websockets import WebSocketDisconnect
 
     client = _client(tmp_path, [])
@@ -473,7 +473,7 @@ def test_server_sets_explicit_websocket_frame_limit(tmp_path, monkeypatch):
     import sys
     from types import SimpleNamespace
 
-    from coworker.server import run as server_run
+    from hugo.server import run as server_run
 
     seen = {}
     fake_app = object()
@@ -496,18 +496,18 @@ def test_server_sets_explicit_websocket_frame_limit(tmp_path, monkeypatch):
 def test_standalone_server_token_file_is_user_only(tmp_path, monkeypatch):
     import os
 
-    from coworker.server import run as server_run
+    from hugo.server import run as server_run
 
-    monkeypatch.delenv("COWORKER_API_TOKEN", raising=False)
+    monkeypatch.delenv("HUGO_API_TOKEN", raising=False)
     path = server_run._ensure_api_token(9876)
     try:
-        assert path == tmp_path / "coworker-state" / "sidecar-9876.token"
-        assert path.read_text().strip() == os.environ["COWORKER_API_TOKEN"]
+        assert path == tmp_path / "hugo-state" / "sidecar-9876.token"
+        assert path.read_text().strip() == os.environ["HUGO_API_TOKEN"]
         assert len(path.read_text().strip()) == 64
         assert (path.stat().st_mode & 0o777) == 0o600
     finally:
         path.unlink(missing_ok=True)
-        os.environ.pop("COWORKER_API_TOKEN", None)
+        os.environ.pop("HUGO_API_TOKEN", None)
 
 
 def test_ws_error_persists_notice_and_retry_reruns(tmp_path):
@@ -580,20 +580,20 @@ def test_ws_allows_webview_origin(tmp_path):
 
 
 def test_sidecar_token_gates_rest_and_websockets(tmp_path, monkeypatch):
-    from coworker.mcp.config import global_mcp_path
+    from hugo.mcp.config import global_mcp_path
     from starlette.websockets import WebSocketDisconnect as WSD
 
-    monkeypatch.setenv("COWORKER_API_TOKEN", "a" * 64)
+    monkeypatch.setenv("HUGO_API_TOKEN", "a" * 64)
     manager = SessionManager(workspace=tmp_path, provider=ScriptedProvider([]))
     client = TestClient(create_app(manager))
 
     assert client.get("/v1/health").json() == {"status": "ok"}
     assert client.get("/v1/sessions").status_code == 401
     assert client.get(
-        "/v1/sessions", headers={"X-OpenWorker-Token": "wrong"}
+        "/v1/sessions", headers={"X-Hugo-Token": "wrong"}
     ).status_code == 401
 
-    headers = {"X-OpenWorker-Token": "a" * 64}
+    headers = {"X-Hugo-Token": "a" * 64}
     assert client.get("/v1/health", headers=headers).json()[
         "default_workspace"
     ] == str(tmp_path.resolve())
@@ -612,15 +612,15 @@ def test_sidecar_token_gates_rest_and_websockets(tmp_path, monkeypatch):
     assert denied.value.code == 1008
 
     with client.websocket_connect(
-        "/ws/session/authed", subprotocols=["openworker", "a" * 64]
+        "/ws/session/authed", subprotocols=["hugo", "a" * 64]
     ) as ws:
-        assert ws.accepted_subprotocol == "openworker"
+        assert ws.accepted_subprotocol == "hugo"
         assert ws.receive_json()["type"] == "ready"
 
     with client.websocket_connect(
-        "/ws/events", subprotocols=["openworker", "a" * 64]
+        "/ws/events", subprotocols=["hugo", "a" * 64]
     ) as ws:
-        assert ws.accepted_subprotocol == "openworker"
+        assert ws.accepted_subprotocol == "hugo"
 
     # Redirect callbacks remain tokenless, then enforce their own signed state.
     assert client.get(
@@ -705,8 +705,8 @@ def test_workspace_command_trust_controls_live_engine(tmp_path):
     from urllib.parse import quote
 
     proj = tmp_path / "trusted-project"
-    (proj / ".coworker").mkdir(parents=True)
-    (proj / ".coworker" / "config.toml").write_text(
+    (proj / ".hugo").mkdir(parents=True)
+    (proj / ".hugo" / "config.toml").write_text(
         'allowed_commands = ["pytest"]\nauto_allow = ["write_file"]\n'
     )
     manager = SessionManager(
@@ -764,7 +764,7 @@ def test_workspace_command_trust_controls_live_engine(tmp_path):
 def test_recent_workspaces_exclude_scratch_dirs(tmp_path):
     # Scratch dirs get touched like any workspace, but must never show up as
     # "recent projects" in the folder gate (owner call, 2026-07-03).
-    from coworker.server.manager import SessionManager
+    from hugo.server.manager import SessionManager
 
     proj = tmp_path / "real-project"
     proj.mkdir()
@@ -783,8 +783,8 @@ def test_delete_session_removes_its_scratch_dir_only(tmp_path):
     # 2026-07-03) — but NEVER a real project folder the user picked.
     from pathlib import Path
 
-    from coworker.server.manager import SessionManager
-    from coworker.sessions import SessionRecord
+    from hugo.server.manager import SessionManager
+    from hugo.sessions import SessionRecord
 
     mgr = SessionManager(workspace=tmp_path, provider=ScriptedProvider([]))
     mgr._prefs["scratch_base"] = str(tmp_path / "scratch")
@@ -957,6 +957,33 @@ def test_session_messages_prefers_the_live_engine(tmp_path):
 
     msgs = client.get("/v1/sessions/__run__live/messages").json()["messages"]
     assert any(m.get("content") == "hi from a running automation" for m in msgs)
+
+
+def test_reveal_workspace_folder(tmp_path, monkeypatch):
+    """Session-row '在资源管理器打开': opens an existing folder via the OS file manager."""
+    client = _client(tmp_path, [])
+    folder = tmp_path / "proj"
+    folder.mkdir()
+    opened: list[str] = []
+
+    def fake_open(path):
+        opened.append(str(path))
+        return {"ok": True}
+
+    monkeypatch.setattr(
+        type(client.app.state.manager),
+        "_open_in_file_manager",
+        staticmethod(fake_open),
+    )
+    assert client.post(
+        "/v1/workspaces/reveal", json={"path": str(folder)}
+    ).json() == {"ok": True}
+    assert opened == [str(folder)]
+    missing = client.post(
+        "/v1/workspaces/reveal", json={"path": str(tmp_path / "nope")}
+    ).json()
+    assert missing["ok"] is False
+    assert client.post("/v1/workspaces/reveal", json={"path": ""}).json()["ok"] is False
 
 
 def test_pick_native_folder_paths(tmp_path, monkeypatch):

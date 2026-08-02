@@ -1,4 +1,4 @@
-"""Sidecar loopback routes for OpenWorker Cloud: /oauth/callback,
+"""Sidecar loopback routes for Hugo Cloud: /oauth/callback,
 /auth/callback, /v1/cloud/*, connect-managed gating."""
 
 from __future__ import annotations
@@ -6,18 +6,18 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from coworker.server import SessionManager, create_app
+from hugo.server import SessionManager, create_app
 
 
 def _allow_managed_state(state: str = "s") -> None:
-    from coworker import cloud
+    from hugo import cloud
 
     cloud._pending_managed_states[state] = cloud._now()
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("COWORKER_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("HUGO_STATE_DIR", str(tmp_path / "state"))
     manager = SessionManager(workspace=tmp_path)
     app = create_app(manager)
     with TestClient(app) as c:
@@ -62,7 +62,7 @@ def test_oauth_callback_writes_profile_and_returns_page(client):
     assert resp.status_code == 200
     # §30: the loopback page is a branded card, Title-cased connector name.
     assert "Gmail connected" in resp.text
-    assert "Served locally by OpenWorker" in resp.text
+    assert "Served locally by Hugo" in resp.text
 
     # Multi-account: the callback lands in gmail:account:<email>; gmail:default
     # is just the default pointer.
@@ -132,7 +132,7 @@ def test_disconnect_works_signed_out(client):
 
 SALES_MANIFEST = """---
 id: sales
-name: Sales Coworker
+name: Sales Hugo
 icon: chart
 tagline: t
 family: knowledge
@@ -140,13 +140,13 @@ workspace: deliverable
 tools: [files, search, todo]
 description: d
 ---
-You are the Sales Coworker."""
+You are the Sales Hugo."""
 
 
 def _stub_gallery(monkeypatch, markdown=SALES_MANIFEST, *, hash_ok=True):
     import hashlib
 
-    from coworker import cloud
+    from hugo import cloud
 
     digest = "sha256:" + hashlib.sha256(markdown.encode()).hexdigest()
     manifest = {
@@ -182,7 +182,7 @@ def test_gallery_install_rejects_hash_mismatch(client, monkeypatch):
 
 
 def test_gallery_install_requires_sign_in(client, monkeypatch):
-    from coworker import cloud
+    from hugo import cloud
 
     monkeypatch.setattr(cloud, "gallery_manifest", lambda s, c, slug: None)
     body = client.post("/v1/personas/install", json={"gallery_slug": "sales"}).json()

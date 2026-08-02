@@ -16,7 +16,7 @@ export function isProjectScoped(p?: { workspace?: string; family?: string }): bo
 export function shortPersonaName(name?: string, id?: string): string {
   if (id === "cowork") return BRAND_ASSISTANT;
   const n = (name || id || "").trim();
-  const stripped = n.replace(/\s*coworker$/i, "").trim() || n;
+  const stripped = n.replace(/\s*hugo$/i, "").trim() || n;
   if (/^code$/i.test(stripped)) return "代码";
   if (/^ops$/i.test(stripped)) return "运维";
   if (/^chat$/i.test(stripped)) return "聊天";
@@ -28,7 +28,7 @@ export function fullPersonaName(name?: string, id?: string): string {
   if (id === "cowork") return `${BRAND_ASSISTANT}`;
   const n = (name || id || "").trim();
   if (id === "chat" || !n) return n || "聊天";
-  const base = n.replace(/\s*coworker$/i, "").trim() || n;
+  const base = n.replace(/\s*hugo$/i, "").trim() || n;
   if (/^code$/i.test(base)) return "代码助手";
   if (/^ops$/i.test(base)) return "运维助手";
   return /助手$/.test(base) ? base : `${base}助手`;

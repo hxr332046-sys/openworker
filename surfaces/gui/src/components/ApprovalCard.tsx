@@ -32,6 +32,32 @@ const EXTERNAL = new Set(["send_message", "send_file"]);
 
 type ApprovalItem = Extract<Item, { kind: "approval" }>;
 
+// A `permissions` proposal on the create_scheduled_task consent card (§25): reads are
+// disclosure lines, writes are the standing grants the approval mints.
+interface PermissionLine {
+  tool: string;
+  target: string;
+  access: string;
+}
+
+function permissionLines(args: any): PermissionLine[] {
+  const raw = args?.permissions;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((p) => p && typeof p === "object" && p.tool && p.target)
+    .map((p) => ({ tool: String(p.tool), target: String(p.target), access: String(p.access || "read") }));
+}
+
+export function TitleText({ line }: { line: HumanLine }) {
+  return (
+    <span className="approval-title">
+      {line.pre}
+      {line.obj && <b>{line.obj}</b>}
+      {line.post}
+    </span>
+  );
+}
+
 // Per-tool button copy (§7): a skill proposal is an "add", not an "allow". Shared with the
 // parked Inbox card so both dialects match.
 export function approvalActionLabels(name?: string): { allow: string; deny: string } {
@@ -62,36 +88,9 @@ export function SaveSkillPreview({ args }: { args: any }) {
         </div>
       )}
       <div className="approval-with">
-        Approving adds it to your skills on this computer — usable in every conversation from
-        then on.
+        批准后会添加到本机的技能库 — 之后每段对话都能使用。
       </div>
     </>
-  );
-}
-
-// A `permissions` proposal on the create_scheduled_task consent card (§25): reads are
-// disclosure lines, writes are the standing grants the approval mints.
-interface PermissionLine {
-  tool: string;
-  target: string;
-  access: string;
-}
-
-function permissionLines(args: any): PermissionLine[] {
-  const raw = args?.permissions;
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((p) => p && typeof p === "object" && p.tool && p.target)
-    .map((p) => ({ tool: String(p.tool), target: String(p.target), access: String(p.access || "read") }));
-}
-
-export function TitleText({ line }: { line: HumanLine }) {
-  return (
-    <span className="approval-title">
-      {line.pre}
-      {line.obj && <b>{line.obj}</b>}
-      {line.post}
-    </span>
   );
 }
 
@@ -104,15 +103,15 @@ export function scopeNote(
 ): { text: string; external: boolean } {
   // save_skill's corner answers WHERE (SKILLS-SPEC §5.2): the exact place to find, edit,
   // or turn off the skill afterwards.
-  if (name === "save_skill") return { text: "saves to Settings ▸ Skills", external: false };
+  if (name === "save_skill") return { text: "保存到 设置 → Skills", external: false };
   if (category === "connector") return { text: "acts on a connected service", external: true };
   if (EXTERNAL.has(name)) {
     const platform = String(args?.target ?? "").split(":")[0];
     const names: Record<string, string> = { slack: "Slack", telegram: "Telegram" };
-    return { text: `leaves this computer → ${names[platform] || platform || "a connected chat"}`, external: true };
+    return { text: `leaves this Mac → ${names[platform] || platform || "a connected chat"}`, external: true };
   }
   const overwrite = name === "write_file" && args?.overwrite;
-  return { text: "stays on this computer" + (overwrite ? " · overwrites the existing file" : ""), external: false };
+  return { text: "stays on this Mac" + (overwrite ? " · overwrites the existing file" : ""), external: false };
 }
 
 // The proposed content/command, straight from the tool call's ARGS — the file/action
@@ -165,7 +164,7 @@ function Buttons({
   onApprove,
   runTask,
   primaryLabel,
-  denyLabel = "Deny",
+  denyLabel = "拒绝",
 }: {
   item: ApprovalItem;
   onApprove: (decision: ApprovalDecision) => void;

@@ -9,13 +9,13 @@ import asyncio
 
 from fastapi.testclient import TestClient
 
-from coworker.connectors.base import MessageEvent, MessageSource, SessionSource
-from coworker.engine import TurnEngine
-from coworker.permissions import PermissionEngine
-from coworker.providers import AssistantTurn, ModelCapabilities, ProviderClient
-from coworker.server import create_app
-from coworker.server.manager import SessionManager
-from coworker.tools import ToolRegistry
+from hugo.connectors.base import MessageEvent, MessageSource, SessionSource
+from hugo.engine import TurnEngine
+from hugo.permissions import PermissionEngine
+from hugo.providers import AssistantTurn, ModelCapabilities, ProviderClient
+from hugo.server import create_app
+from hugo.server.manager import SessionManager
+from hugo.tools import ToolRegistry
 
 
 class CapturingProvider(ProviderClient):
@@ -181,7 +181,7 @@ def test_tool_display_sidecar_is_agent_invisible(tmp_path):
     """`_display` on a tool result (e.g. gmail filter-hidden counts) mirrors the
     `source` contract: lifted onto the message for the GUI, audited as a rule+count
     row, and stripped from every provider feed — the agent sees no tombstone."""
-    from coworker.providers.base import ToolCall
+    from hugo.providers.base import ToolCall
 
     audits: list[dict] = []
     engine = TurnEngine(

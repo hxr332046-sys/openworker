@@ -62,9 +62,9 @@ describe("itemsFromMessages notices", () => {
     expect(items).toEqual([
       { kind: "user", text: "hi" },
       { kind: "assistant", text: "partial ans" },
-      { kind: "notice", tone: "warn", text: "Interrupted." },
+      { kind: "notice", tone: "warn", text: "已中断。" },
       { kind: "user", text: "again" },
-      { kind: "notice", tone: "warn", text: "Error: model down", retriable: true },
+      { kind: "notice", tone: "warn", text: "错误：model down", retriable: true },
     ]);
   });
 });
@@ -106,5 +106,42 @@ describe("itemsFromMessages reasoning", () => {
     ] as any);
     expect(items[1]).toEqual({ kind: "assistant", text: "answer", reasoning: "let me think" });
     expect(items[2]).toEqual({ kind: "assistant", text: "", reasoning: "stopped mid-thought" });
+  });
+});
+
+describe("itemsFromMessages turn usage", () => {
+  it("sums round-trip usage onto the final assistant answer of each user turn", () => {
+    const items = itemsFromMessages([
+      { role: "user", content: "hi" },
+      {
+        role: "assistant",
+        content: "",
+        tool_calls: [{ id: "1", function: { name: "read_file", arguments: "{}" } }],
+        usage: { model: "m", input: 100, output: 20, cache_read: 800, cache_write: 0 },
+      },
+      { role: "tool", tool_call_id: "1", content: "ok" },
+      {
+        role: "assistant",
+        content: "done",
+        usage: { model: "m", input: 50, output: 30, cache_read: 900, cache_write: 10 },
+      },
+      { role: "user", content: "again" },
+      {
+        role: "assistant",
+        content: "second",
+        usage: { model: "m", input: 10, output: 5, cache_read: 0, cache_write: 0 },
+      },
+    ] as any);
+
+    const firstAnswer = items.find((it) => it.kind === "assistant" && it.text === "done");
+    expect(firstAnswer).toMatchObject({
+      kind: "assistant",
+      text: "done",
+      usage: { model: "m", input: 150, output: 50, cache_read: 1700, cache_write: 10 },
+    });
+    const second = items.find((it) => it.kind === "assistant" && it.text === "second");
+    expect(second).toMatchObject({
+      usage: { input: 10, output: 5, cache_read: 0, cache_write: 0 },
+    });
   });
 });

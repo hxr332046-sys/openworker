@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import pytest
 
-from coworker.agents.base import AgentContext
-from coworker.agents.code import CODE_CAPABILITIES, code_agent
-from coworker.agents.cowork import COWORK_CAPABILITIES, cowork_agent
-from coworker.catalog import CATALOG, capability, expand, risk_summary
-from coworker.risk import RiskClass
-from coworker.tools.todo import TodoList
+from hugo.agents.base import AgentContext
+from hugo.agents.code import CODE_CAPABILITIES, code_agent
+from hugo.agents.cowork import COWORK_CAPABILITIES, cowork_agent
+from hugo.catalog import CATALOG, capability, expand, risk_summary
+from hugo.risk import RiskClass
+from hugo.tools.todo import TodoList
 
 # Expected toolset for each surface — the frozen equivalence contract for the refactor.
 CODE_TOOLS = {

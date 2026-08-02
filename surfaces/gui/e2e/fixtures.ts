@@ -33,8 +33,8 @@ const SETTINGS = {
   experimental_connectors: false,
   surfaces: { cowork: true, chat: false, code: true },
   nav_layout: "grouped",
-  scratch_base: "~/OpenWorker",
-  secrets_path: "/Users/test/.config/coworker/secrets.json",
+  scratch_base: "~/Hugo",
+  secrets_path: "/Users/test/.config/hugo/secrets.json",
   sessions_peek: 5,
   // Token savings (PDF attachments): 2-page limit keeps the composer threshold test's
   // fixture PDF small; the real default is 20.
@@ -55,13 +55,13 @@ const SETTINGS = {
 
 const PERSONAS = {
   personas: [
-    { id: "cowork", name: "OpenWorker", icon: "cowork", tagline: "Produce a deliverable — research, analysis, scripts", needs_workspace: true, builtin: true, family: "knowledge", workspace: "deliverable", tools: ["files", "search"], enabled: true, surfaced: true, default: true },
+    { id: "cowork", name: "Hugo", icon: "cowork", tagline: "Produce a deliverable — research, analysis, scripts", needs_workspace: true, builtin: true, family: "knowledge", workspace: "deliverable", tools: ["files", "search"], enabled: true, surfaced: true, default: true },
     { id: "code", name: "Code", icon: "code", tagline: "Work in a codebase — files, git, shell", needs_workspace: true, builtin: true, family: "code", workspace: "git", tools: ["code_files", "git"], enabled: true, surfaced: true, default: false },
     { id: "chat", name: "Chat", icon: "chat", tagline: "Quick questions — no workspace", needs_workspace: false, builtin: true, family: "knowledge", workspace: "none", tools: [], enabled: true, surfaced: false, default: false },
-    { id: "ops", name: "Ops Coworker", icon: "wrench", tagline: "Operate and investigate — runbooks, logs, infrastructure", needs_workspace: true, builtin: true, family: "knowledge", workspace: "deliverable", tools: ["files", "shell"], enabled: true, surfaced: true, default: false },
+    { id: "ops", name: "Ops Hugo", icon: "wrench", tagline: "Operate and investigate — runbooks, logs, infrastructure", needs_workspace: true, builtin: true, family: "knowledge", workspace: "deliverable", tools: ["files", "shell"], enabled: true, surfaced: true, default: false },
     // A non-builtin install (disabled pending consent — invisible to picker specs) so the
     // Personas page's delete/enable affordances have a target.
-    { id: "acme-notes", name: "Acme Notes", icon: "pencil", tagline: "Acme's note-taking coworker", needs_workspace: true, builtin: false, family: "knowledge", workspace: "deliverable", tools: ["files"], enabled: false, surfaced: false, default: false },
+    { id: "acme-notes", name: "Acme Notes", icon: "pencil", tagline: "Acme's note-taking hugo", needs_workspace: true, builtin: false, family: "knowledge", workspace: "deliverable", tools: ["files"], enabled: false, surfaced: false, default: false },
   ],
 };
 
@@ -69,7 +69,7 @@ const PERSONAS = {
 const PINNED_SESSION = {
   session_id: "pinned-cowork-1",
   title: "Draft the launch note",
-  workspace: "/Users/test/OpenWorker/launch-note",
+  workspace: "/Users/test/Hugo/launch-note",
   agent: "cowork",
   model: "anthropic:claude-opus-4-8",
   mode: "interactive",
@@ -82,7 +82,7 @@ const PINNED_SESSION = {
   subscriptions: [],
 };
 
-// Seven unpinned Coworker sessions: enough to exercise the sidebar peek cap (5) + "Show more (2)".
+// Seven unpinned Hugo sessions: enough to exercise the sidebar peek cap (5) + "Show more (2)".
 // wp-3 carries the pending Inbox approval below (attention badge parity). All OLDER than the
 // pinned session so boot-resume stays deterministic.
 const EXTRA_SESSIONS = Array.from({ length: 7 }, (_, i) => ({
@@ -106,7 +106,7 @@ const EXTRA_SESSIONS = Array.from({ length: 7 }, (_, i) => ({
 const OPS_SESSION = {
   session_id: "ops-1",
   title: "Ops triage",
-  workspace: "/Users/test/OpenWorker/ops-triage",
+  workspace: "/Users/test/Hugo/ops-triage",
   agent: "ops",
   model: "anthropic:claude-opus-4-8",
   mode: "interactive",
@@ -217,13 +217,13 @@ const GALLERY_PERSONAS = [
   {
     slug: "sales",
     version: 1,
-    name: "Sales Coworker",
+    name: "Sales Hugo",
     icon: "chart",
     tagline: "Research accounts, prep meetings, draft follow-ups",
-    description: "A sales-focused coworker.",
+    description: "A sales-focused hugo.",
     family: "knowledge",
     workspace: "deliverable",
-    publisher: "OpenWorker",
+    publisher: "Hugo",
     recommended_connectors: ["hubspot", "gmail"],
     risk_summary: "Declarative manifest; no executable code.",
     featured: true,
@@ -234,10 +234,10 @@ const GALLERY_PERSONAS = [
     name: "Recruiter",
     icon: "search",
     tagline: "Sourcing summaries and scheduling loops",
-    description: "A recruiting coworker.",
+    description: "A recruiting hugo.",
     family: "knowledge",
     workspace: "deliverable",
-    publisher: "OpenWorker",
+    publisher: "Hugo",
     recommended_connectors: ["gmail"],
     risk_summary: "Declarative manifest; no executable code.",
     featured: false,
@@ -248,7 +248,7 @@ const GALLERY_PERSONAS = [
 // `default_connections` as arrays, so these must be present (not the catch-all {}).
 const PERSONA_DETAIL = {
   id: "cowork",
-  name: "OpenWorker",
+  name: "Hugo",
   icon: "cowork",
   tagline: "Produce a deliverable — research, analysis, scripts",
   description: "",
@@ -326,7 +326,7 @@ const AUTOMATION_RUNS = [
   },
 ];
 
-const PRIMARY_ROOT = { path: "/Users/test/OpenWorker/launch-note", writable: true, label: "scratch", primary: true, exists: true };
+const PRIMARY_ROOT = { path: "/Users/test/Hugo/launch-note", writable: true, label: "scratch", primary: true, exists: true };
 const baseName = (p: string) => p.split("/").filter(Boolean).pop() || p;
 
 const PROVIDERS = [
@@ -605,7 +605,7 @@ export async function mockApi(page: import("@playwright/test").Page) {
           send("permission_required", {
             name: "run_shell",
             arguments: { command: "ls" },
-            reason: "The coworker wants to run a command.",
+            reason: "The hugo wants to run a command.",
           });
           return; // suspended on the approval
         }
@@ -1244,7 +1244,7 @@ export async function mockApi(page: import("@playwright/test").Page) {
       });
     if (p.endsWith("/v1/cloud/status")) return json({ ...CLOUD_STATE });
     if (p.endsWith("/v1/cloud/login") && m === "POST") {
-      Object.assign(CLOUD_STATE, { signed_in: true, account: "rohit@openworker.com", user_id: "usr_e2e" });
+      Object.assign(CLOUD_STATE, { signed_in: true, account: "rohit@hugo.com", user_id: "usr_e2e" });
       return json({ ok: true });
     }
     if (p.endsWith("/v1/cloud/telemetry") && m === "POST") {
@@ -1303,8 +1303,8 @@ export async function mockApi(page: import("@playwright/test").Page) {
       // Outlook managed connect = add the next mailbox (email-keyed accounts).
       if (p.includes("/connectors/outlook/")) {
         outlookState.accounts.push({
-          account_id: `mbx${outlookState.accounts.length + 1}@openworker.com`,
-          name: `mbx${outlookState.accounts.length + 1}@openworker.com`,
+          account_id: `mbx${outlookState.accounts.length + 1}@hugo.com`,
+          name: `mbx${outlookState.accounts.length + 1}@hugo.com`,
           default: outlookState.accounts.length === 0,
           managed: true,
         });

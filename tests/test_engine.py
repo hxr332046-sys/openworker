@@ -7,17 +7,17 @@ import threading
 import time
 
 import aisuite as ai
-from coworker.engine import ApprovalOutcome, PermissionRequest, TurnEngine
-from coworker.events import EventType
-from coworker.permissions import PermissionEngine
-from coworker.providers import (
+from hugo.engine import ApprovalOutcome, PermissionRequest, TurnEngine
+from hugo.events import EventType
+from hugo.permissions import PermissionEngine
+from hugo.providers import (
     AssistantTurn,
     ModelCapabilities,
     ProviderClient,
     StreamChunk,
     ToolCall,
 )
-from coworker.tools import ToolRegistry
+from hugo.tools import ToolRegistry
 
 
 def _text_turn(text):

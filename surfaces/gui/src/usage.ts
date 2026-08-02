@@ -16,9 +16,9 @@ const num = (v: any): number => {
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 
-/** Fold one turn's usage sidecar into the session accumulation. */
-export function addTurnUsage(prev: SessionUsage, raw: any): SessionUsage {
-  if (!raw || typeof raw !== "object") return prev;
+/** Normalize a raw usage sidecar (event or persisted message). Zero/absent → null. */
+export function parseTurnUsage(raw: any): TurnUsage | null {
+  if (!raw || typeof raw !== "object") return null;
   const turn: TurnUsage = {
     model: typeof raw.model === "string" && raw.model ? raw.model : null,
     input: num(raw.input),
@@ -26,6 +26,27 @@ export function addTurnUsage(prev: SessionUsage, raw: any): SessionUsage {
     cache_read: num(raw.cache_read),
     cache_write: num(raw.cache_write),
   };
+  if (turn.input + turn.output + turn.cache_read + turn.cache_write <= 0) return null;
+  return turn;
+}
+
+/** Sum two turn usages (multi round-trip within one user turn). */
+export function mergeTurnUsage(a: TurnUsage | null, b: TurnUsage | null): TurnUsage | null {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    model: b.model || a.model,
+    input: a.input + b.input,
+    output: a.output + b.output,
+    cache_read: a.cache_read + b.cache_read,
+    cache_write: a.cache_write + b.cache_write,
+  };
+}
+
+/** Fold one turn's usage sidecar into the session accumulation. */
+export function addTurnUsage(prev: SessionUsage, raw: any): SessionUsage {
+  const turn = parseTurnUsage(raw);
+  if (!turn) return prev;
   const key = turn.model || "unknown";
   const cur = prev.byModel[key];
   return {
@@ -72,4 +93,14 @@ export function formatTokens(n: number): string {
   }
   const m = n / 1_000_000;
   return (m < 100 ? m.toFixed(2).replace(/\.?0+$/, "") : String(Math.round(m))) + "M";
+}
+
+/** Cache-hit share of prompt-side tokens: `129k(90%)`. */
+export function formatCacheHit(cacheRead: number, inputTotal: number): string {
+  const tokens = formatTokens(cacheRead);
+  if (!Number.isFinite(inputTotal) || inputTotal <= 0 || !Number.isFinite(cacheRead) || cacheRead <= 0) {
+    return tokens;
+  }
+  const pct = Math.min(100, Math.round((cacheRead / inputTotal) * 100));
+  return `${tokens}(${pct}%)`;
 }

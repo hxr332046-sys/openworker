@@ -4,13 +4,28 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Hugo</title>
-    <!-- Resolve the theme before first paint (no white flash for dark users).
-         Must match src/theme.ts: key "openwork-theme", absent/invalid = auto = follow OS. -->
+    <!-- Resolve theme + color scheme before first paint (no flash).
+         Must match src/theme.ts keys: openwork-color-scheme / openwork-theme. -->
     <script>
       try {
+        var scheme = localStorage.getItem("openwork-color-scheme");
         var t = localStorage.getItem("openwork-theme");
-        var dark = t === "dark" || (t !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        var osDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var darkSchemes = { "hugo-dark":1, "dark-plus":1, monokai:1, "solarized-dark":1, "one-dark":1 };
+        var lightSchemes = { "hugo-light":1, "quiet-light":1, "solarized-light":1 };
+        var dark, applied;
+        if (scheme === "auto" || (!scheme && t !== "light" && t !== "dark")) {
+          dark = osDark; applied = dark ? "hugo-dark" : "hugo-light";
+        } else if (scheme && darkSchemes[scheme]) {
+          dark = true; applied = scheme;
+        } else if (scheme && lightSchemes[scheme]) {
+          dark = false; applied = scheme;
+        } else {
+          dark = t === "dark" || (t !== "light" && osDark);
+          applied = dark ? "hugo-dark" : "hugo-light";
+        }
         document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.documentElement.dataset.scheme = applied;
       } catch (e) {}
     </script>
   </head>

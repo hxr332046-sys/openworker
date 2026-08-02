@@ -13,7 +13,7 @@ test("usage chip appears after a turn and opens the breakdown popover", async ({
   // Fresh session: no usage yet — the chip is hidden entirely.
   await expect(page.getByTestId("usage-chip")).toHaveCount(0);
 
-  const box = page.getByPlaceholder(/Ask the coworker/);
+  const box = page.getByPlaceholder(/Ask the hugo/);
   await box.fill("hello");
   await box.press("Enter");
   await expect(page.getByText("Echo: hello", { exact: false }).first()).toBeVisible({
@@ -29,18 +29,23 @@ test("usage chip appears after a turn and opens the breakdown popover", async ({
   await chip.click();
   const pop = page.getByTestId("usage-popover");
   await expect(pop).toBeVisible();
-  await expect(pop).toContainText("Context window");
-  await expect(pop).toContainText("9.8k of 200k · 5%");
-  await expect(pop).toContainText("Session totals");
+  await expect(pop).toContainText("上下文窗口");
+  await expect(pop).toContainText("9.8k / 200k · 5%");
+  await expect(pop).toContainText("会话合计");
   await expect(pop).toContainText("Claude Opus 4.8 · Anthropic");
-  // Cache split present → the input rows read as components of Total input.
-  await expect(pop).toContainText("Uncached input");
-  await expect(pop).toContainText("Cache reads");
-  await expect(pop).toContainText("Cache writes");
-  // Total input = fresh 1k + cache_read 8k + cache_write 800 (cumulative billed input).
-  await expect(pop).toContainText("Total input");
+  // Cache split present → the input rows read as components of 输入合计.
+  await expect(pop).toContainText("未缓存输入");
+  await expect(pop).toContainText("缓存命中");
+  // cache_read 8k / prompt-side 9.8k ≈ 82%
+  await expect(pop).toContainText("8k(82%)");
+  await expect(pop).toContainText("缓存写入");
+  // 输入合计 = fresh 1k + cache_read 8k + cache_write 800 (cumulative billed input).
+  await expect(pop).toContainText("输入合计");
   await expect(pop).toContainText("9.8k");
   await expect(pop).toContainText("10k tokens");
+  // Per-turn line under the assistant answer after turn_done.
+  await expect(page.getByTestId("turn-usage")).toContainText("本轮 Token");
+  await expect(page.getByTestId("turn-usage")).toContainText("8k(82%)");
 
   // Second turn accumulates (totals double), and the scrim click closes the popover.
   await page.mouse.click(10, 10);
@@ -56,7 +61,7 @@ test("usage chip appears after a turn and opens the breakdown popover", async ({
 test("usage resets on a new session", async ({ page }) => {
   await page.goto("/");
   await page.getByText("Draft the launch note").first().click();
-  const box = page.getByPlaceholder(/Ask the coworker/);
+  const box = page.getByPlaceholder(/Ask the hugo/);
   await box.fill("hello");
   await box.press("Enter");
   await expect(page.getByTestId("usage-chip")).toBeVisible({ timeout: 10_000 });
@@ -69,7 +74,7 @@ test("usage resets on a new session", async ({ page }) => {
 test("Settings toggle turns the context bar on; default is the session total", async ({ page }) => {
   await page.goto("/");
   await page.getByText("Draft the launch note").first().click();
-  const box = page.getByPlaceholder(/Ask the coworker/);
+  const box = page.getByPlaceholder(/Ask the hugo/);
   await box.fill("hello");
   await box.press("Enter");
   const chip = page.getByTestId("usage-chip");
@@ -90,10 +95,10 @@ test("Settings toggle turns the context bar on; default is the session total", a
   // Reload so the app re-reads settings: the chip is now the fill bar, not a number.
   await page.goto("/");
   await page.getByText("Draft the launch note").first().click();
-  await page.getByPlaceholder(/Ask the coworker/).fill("hello");
-  await page.getByPlaceholder(/Ask the coworker/).press("Enter");
+  await page.getByPlaceholder(/Ask the hugo/).fill("hello");
+  await page.getByPlaceholder(/Ask the hugo/).press("Enter");
   const bar = page.getByTestId("usage-chip");
   await expect(bar).toBeVisible({ timeout: 10_000 });
   await expect(bar).not.toContainText("10k");
-  await expect(bar).toHaveAttribute("title", /Context window 5% full/);
+  await expect(bar).toHaveAttribute("title", /上下文窗口已用 5%/);
 });

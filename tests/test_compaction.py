@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from coworker.compaction import (
+from hugo.compaction import (
     CompactionState,
     DEFAULT_CAP_TOKENS,
     DEFAULT_CONTEXT_WINDOW,
@@ -70,7 +70,7 @@ def tool_turn(name, args, result):
 
 def convo(turns=6, bulk=2000):
     """system + N user/assistant turns with bulky assistant text."""
-    msgs = [{"role": "system", "content": "You are a coworker."}]
+    msgs = [{"role": "system", "content": "You are a hugo."}]
     for i in range(turns):
         msgs.append(user(f"request {i}"))
         msgs.append(assistant(f"answer {i} " + "x" * bulk))
@@ -102,7 +102,7 @@ class FakeSummarizer:
 
 def test_trigger_is_min_of_pct_and_cap():
     assert trigger_tokens(100_000) == 80_000
-    assert trigger_tokens(1_000_000) == DEFAULT_CAP_TOKENS  # the 250k cap wins
+    assert trigger_tokens(1_000_000) == DEFAULT_CAP_TOKENS  # sweet-spot cap wins
     assert trigger_tokens(None) == int(0.8 * DEFAULT_CONTEXT_WINDOW)
     # both knobs are user-overridable
     assert trigger_tokens(100_000, threshold_pct=0.5, cap_tokens=40_000) == 40_000
@@ -170,6 +170,25 @@ def test_working_state_empty_span():
     assert extract_working_state([user("hi"), assistant("yo")]) == ""
 
 
+def test_working_state_keeps_tool_error_snippets():
+    span = [
+        user("do it"),
+        *tool_turn(
+            "run_shell",
+            {"command": "badcmd"},
+            {
+                "exit_code": 1,
+                "timed_out": False,
+                "error": "command failed",
+                "output": "ParserError: unexpected token",
+            },
+        ),
+    ]
+    block = extract_working_state(span)
+    assert "Tool errors" in block
+    assert "command failed" in block or "ParserError" in block
+
+
 def test_user_messages_extracted_verbatim_and_clipped():
     span = [
         user("first ask"),
@@ -202,6 +221,8 @@ def test_summarize_span_passes_model_and_raises_on_empty():
     assert out == "## ok"
     assert fake.calls[0]["model"] == "prov:model-x"
     assert fake.calls[0]["tools"] is None
+    # Bookkeeping must not inherit thinking-mode defaults (DeepSeek max effort hang).
+    assert fake.calls[0]["reasoning_effort"] == "none"
 
     with pytest.raises(RuntimeError):
         summarize_span(FakeSummarizer(text="  "), "m", [user("hi")])
@@ -318,7 +339,7 @@ def test_is_context_overflow():
 def test_user_messages_capped_across_repeated_compactions():
     # The mechanical user-message list must not grow forever — newest _USER_MESSAGES_MAX
     # survive, the rest stay counted so the block's "omitted" note is honest.
-    from coworker.compaction import _USER_MESSAGES_MAX
+    from hugo.compaction import _USER_MESSAGES_MAX
 
     msgs = [{"role": "system", "content": "s"}]
     for i in range(120):

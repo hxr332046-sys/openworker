@@ -15,7 +15,7 @@ const TURN: Item[] = [
   { kind: "tool", id: "t1", name: "read_file", args: { path: "docs/runbook.md" }, status: "ok" },
   { kind: "approval", name: "send_message", args: { target: "slack:T1/C9" }, reason: "", resolved: "once" },
   { kind: "tool", id: "t2", name: "send_message", args: { target: "slack:T1/C9", text: "hi" }, status: "ok", preview: '{"ok": true}' },
-  { kind: "assistant", text: "Posted to #all-openworker." },
+  { kind: "assistant", text: "Posted to #all-hugo." },
 ];
 
 describe("TurnGroup (Transcript §33)", () => {
@@ -29,7 +29,7 @@ describe("TurnGroup (Transcript §33)", () => {
     expect(screen.queryByText(/Sent a Slack message/)).toBeNull();
 
     // The final answer is a normal bubble OUTSIDE the disclosure, visible while collapsed.
-    expect(screen.getByText("Posted to #all-openworker.")).toBeTruthy();
+    expect(screen.getByText("Posted to #all-hugo.")).toBeTruthy();
 
     // Expand → narration renders quiet inside; steps are English lines, not raw args;
     // the approval is a chip on the send_message row, not a separate box.
@@ -150,10 +150,10 @@ describe("bubble hover affordances (FB-005)", () => {
   const TS = 1752969720; // unix seconds, as the server stamps them
   const ITEMS: Item[] = [
     { kind: "user", text: "post the digest", ts: TS },
-    { kind: "assistant", text: "Done — posted to #all-openworker." }, // pre-stamp history: no ts
+    { kind: "assistant", text: "Done — posted to #all-hugo." }, // pre-stamp history: no ts
   ];
 
-  it("copy button copies the bubble's raw text and flashes Copied", async () => {
+  it("copy button copies the bubble's raw text and flashes 已复制", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<Transcript items={ITEMS} onApprove={vi.fn()} />);
@@ -162,21 +162,25 @@ describe("bubble hover affordances (FB-005)", () => {
     expect(copies).toHaveLength(2); // user + assistant bubbles both get one
     fireEvent.click(copies[0]);
     expect(writeText).toHaveBeenCalledWith("post the digest");
-    // "Copied" lands only after the clipboard write RESOLVES (a rejected write must
+    // "已复制" lands only after the clipboard write RESOLVES (a rejected write must
     // not claim success), hence the await.
-    await waitFor(() => expect(copies[0].textContent).toBe("Copied"));
+    await waitFor(() => expect(copies[0].textContent).toBe("已复制"));
     fireEvent.click(copies[1]);
-    expect(writeText).toHaveBeenCalledWith("Done — posted to #all-openworker.");
+    expect(writeText).toHaveBeenCalledWith("Done — posted to #all-hugo.");
   });
 
-  it("timestamp renders only when the item carries ts; full date rides the title", () => {
+  it("timestamp renders full YYYY-MM-DD HH:mm:ss when the item carries ts", () => {
     render(<Transcript items={ITEMS} onApprove={vi.fn()} />);
 
     const stamps = screen.getAllByTestId("bubble-ts");
     expect(stamps).toHaveLength(1); // the ts-less assistant bubble shows none
     const when = new Date(TS * 1000);
-    expect(stamps[0].textContent).toBe(when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
-    expect(stamps[0].getAttribute("title")).toBe(when.toLocaleString());
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const full =
+      `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ` +
+      `${pad(when.getHours())}:${pad(when.getMinutes())}:${pad(when.getSeconds())}`;
+    expect(stamps[0].textContent).toBe(full);
+    expect(stamps[0].getAttribute("title")).toBe(full);
   });
 });
 

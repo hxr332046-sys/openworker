@@ -77,6 +77,9 @@ export const setKeepAwake = (enabled: boolean) => invoke<boolean>("set_keep_awak
 /** Begin native window dragging from a custom title/header region. */
 export const startWindowDrag = () => invoke<boolean>("start_window_drag");
 
+/** Sync the OS title-bar chrome with the SPA light/dark scheme (Windows especially). */
+export const setWindowTheme = (dark: boolean) => invoke<boolean>("set_window_theme", { dark });
+
 // Local dictation is native-only. The browser build deliberately keeps this unavailable rather
 // than silently sending microphone audio to a server.
 export const getDictationStatus = () => invoke<DictationStatus>("get_dictation_status");

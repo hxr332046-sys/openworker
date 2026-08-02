@@ -59,7 +59,7 @@ test("signed in: featured carousel + list; solo page installs informed; Done ret
   // Featured carousel holds the flagged persona; the list holds both.
   const featured = page.getByTestId("gallery-featured");
   await expect(featured).toBeVisible({ timeout: 10_000 });
-  await expect(featured).toContainText("Sales Coworker");
+  await expect(featured).toContainText("Sales Hugo");
   await expect(featured).not.toContainText("Recruiter");
   await expect(page.getByTestId("gallery-recruiter")).toContainText("View & install");
   await expect(page.getByTestId("gallery-team-teaser")).toContainText("coming soon");

@@ -1,7 +1,7 @@
-//! OpenWorker desktop shell.
+//! Hugo desktop shell.
 //!
 //! Tauri is a thin native window over the existing React SPA. It:
-//!   1. picks a free localhost port and starts the Python `openworker-server` as a managed
+//!   1. picks a free localhost port and starts the Python `hugo-server` as a managed
 //!      sidecar on that port (so it never clashes with a hand-run server on 8765);
 //!   2. injects the sidecar HTTP/WS addresses and per-launch authentication token before the
 //!      SPA loads (single codebase — the browser build still hits 8765);
@@ -12,7 +12,7 @@
 //!
 //! The sidecar inherits this process's environment, so a shell-launched `npm run tauri dev`
 //! passes `OPENAI_API_KEY` through. A Finder-launched app has no shell env — there the key
-//! comes from the SecretStore (Settings tab), see `coworker.providers.resolve_api_key`.
+//! comes from the SecretStore (Settings tab), see `hugo.providers.resolve_api_key`.
 
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -36,11 +36,17 @@ struct ServerProcess(Mutex<Option<Child>>);
 /// releases the hold (kills `caffeinate` on macOS, clears the execution state on Windows).
 struct KeepAwake(Mutex<Option<KeepAwakeGuard>>);
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .map(|a| a.port())
-        .unwrap_or(8765)
+fn free_port() -> Result<u16, String> {
+    // Do NOT fall back to a fixed port (e.g. 8765): that races with a hand-run server and
+    // leaves the SPA talking to the wrong process. Retry a few ephemeral binds instead.
+    let mut last = String::from("no free port");
+    for _ in 0..8 {
+        match std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()) {
+            Ok(addr) => return Ok(addr.port()),
+            Err(e) => last = e.to_string(),
+        }
+    }
+    Err(last)
 }
 
 fn launch_token() -> String {
@@ -48,22 +54,22 @@ fn launch_token() -> String {
 }
 
 /// Path to the server entrypoint. Resolution order:
-///   1. `COWORKER_SERVER_BIN` env override.
+///   1. `HUGO_SERVER_BIN` env override.
 ///   2. The bundled onedir sidecar shipped via Tauri `resources` (production): the
 ///      `sidecar/` folder lands in Contents/Resources on macOS and in the install dir
 ///      (next to the app exe) on Windows.
-///   3. Legacy onefile slot: `openworker-server[.exe]` next to the app binary (pre-onedir
+///   3. Legacy onefile slot: `hugo-server[.exe]` next to the app binary (pre-onedir
 ///      builds used Tauri externalBin).
 ///   4. Dev fallback: the repo venv, relative to this crate (`src-tauri` → `platform/.venv`;
 ///      `bin/` on POSIX, `Scripts\` on Windows).
 fn server_bin() -> PathBuf {
-    if let Ok(p) = std::env::var("COWORKER_SERVER_BIN") {
+    if let Ok(p) = std::env::var("HUGO_SERVER_BIN") {
         return PathBuf::from(p);
     }
     let exe_name = if cfg!(windows) {
-        "openworker-server.exe"
+        "hugo-server.exe"
     } else {
-        "openworker-server"
+        "hugo-server"
     };
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -83,42 +89,77 @@ fn server_bin() -> PathBuf {
     }
     let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     if cfg!(windows) {
-        p.push("../../../.venv/Scripts/openworker-server.exe");
+        p.push("../../../.venv/Scripts/hugo-server.exe");
     } else {
-        p.push("../../../.venv/bin/openworker-server");
+        p.push("../../../.venv/bin/hugo-server");
     }
     p
 }
 
-/// Mirror of `coworker.secrets.state_dir()` so the shell and server agree on `desktop.json`.
-/// Windows: `%APPDATA%\coworker`; POSIX: `~/.config/coworker`. `COWORKER_STATE_DIR` overrides.
+/// Mirror of `hugo.secrets.state_dir()` so the shell and server agree on `desktop.json`.
+/// Windows: `%APPDATA%\hugo`; POSIX: `~/.config/hugo`. `HUGO_STATE_DIR` overrides.
+/// Legacy `coworker` state dirs are renamed once so existing installs keep sessions/keys.
 fn state_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("HUGO_STATE_DIR") {
+        return PathBuf::from(d);
+    }
+    // Legacy env alias from the coworker → hugo rebrand.
     if let Ok(d) = std::env::var("COWORKER_STATE_DIR") {
         return PathBuf::from(d);
     }
-    #[cfg(windows)]
-    {
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            return PathBuf::from(appdata).join("coworker");
+    let target = {
+        #[cfg(windows)]
+        {
+            if let Ok(appdata) = std::env::var("APPDATA") {
+                PathBuf::from(appdata).join("hugo")
+            } else {
+                PathBuf::from(".").join("hugo")
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+            PathBuf::from(home).join(".config").join("hugo")
+        }
+    };
+    if !target.exists() {
+        let legacy = {
+            #[cfg(windows)]
+            {
+                if let Ok(appdata) = std::env::var("APPDATA") {
+                    Some(PathBuf::from(appdata).join("coworker"))
+                } else {
+                    None
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+                Some(PathBuf::from(home).join(".config").join("coworker"))
+            }
+        };
+        if let Some(legacy) = legacy {
+            if legacy.exists() {
+                let _ = std::fs::rename(&legacy, &target);
+            }
         }
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    PathBuf::from(home).join(".config").join("coworker")
+    target
 }
 
 fn desktop_prefs_path() -> PathBuf {
     state_dir().join("desktop.json")
 }
 
-/// The sidecar's log file: `<state_dir>/logs/openworker-server.log`, fresh per
+/// The sidecar's log file: `<state_dir>/logs/hugo-server.log`, fresh per
 /// launch with the previous run kept as `.old`. None (→ /dev/null) only if the
 /// directory can't be created — logging must never block startup.
 fn server_log_file() -> Option<std::fs::File> {
     let dir = state_dir().join("logs");
     std::fs::create_dir_all(&dir).ok()?;
-    let path = dir.join("openworker-server.log");
+    let path = dir.join("hugo-server.log");
     if path.exists() {
-        let _ = std::fs::rename(&path, dir.join("openworker-server.log.old"));
+        let _ = std::fs::rename(&path, dir.join("hugo-server.log.old"));
     }
     std::fs::File::create(&path).ok()
 }
@@ -274,6 +315,30 @@ fn set_keep_awake(state: tauri::State<KeepAwake>, enabled: bool) -> bool {
 #[tauri::command]
 fn start_window_drag(window: tauri::WebviewWindow) -> bool {
     window.start_dragging().is_ok()
+}
+
+/// Sync the native title-bar chrome (Windows / Linux) with the SPA's light/dark scheme.
+/// Without this, Windows keeps a white title bar while the webview is dark.
+#[tauri::command]
+fn set_window_theme(window: tauri::WebviewWindow, dark: bool) -> bool {
+    let theme = if dark {
+        tauri::Theme::Dark
+    } else {
+        tauri::Theme::Light
+    };
+    // Persist so the next launch paints the title bar correctly before the SPA boots.
+    let dir = state_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("window-theme"), if dark { "dark" } else { "light" });
+    window.set_theme(Some(theme)).is_ok()
+}
+
+fn preferred_window_theme() -> Option<tauri::Theme> {
+    match std::fs::read_to_string(state_dir().join("window-theme")) {
+        Ok(s) if s.trim().eq_ignore_ascii_case("dark") => Some(tauri::Theme::Dark),
+        Ok(s) if s.trim().eq_ignore_ascii_case("light") => Some(tauri::Theme::Light),
+        _ => None,
+    }
 }
 
 // -- local dictation ---------------------------------------------------------------------------
@@ -573,18 +638,25 @@ async fn install_update(
     }
     // Windows never reaches here (the NSIS installer takes over and relaunches).
     // macOS: the .app was swapped in place — restart into the new version. The tray
-    // Exit path's sidecar kill runs via RunEvent, so no orphaned openworker-server.
+    // Exit path's sidecar kill runs via RunEvent, so no orphaned hugo-server.
     app.restart();
 }
 
 pub fn run() {
-    let port = free_port();
+    let port = match free_port() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("[hugo] failed to reserve a localhost port: {e}");
+            // Last-resort ephemeral from OS entropy — still better than colliding on 8765.
+            (std::process::id() as u16).saturating_add(10000) | 1
+        }
+    };
     let api_token = launch_token();
     let http = format!("http://127.0.0.1:{port}");
     let ws = format!("ws://127.0.0.1:{port}");
     // Debug-format yields a quoted JS string literal.
     let inject = format!(
-        "window.__COWORKER_HTTP__={http:?};window.__COWORKER_WS__={ws:?};window.__COWORKER_API_TOKEN__={api_token:?};window.__OCW_PLATFORM__={:?};",
+        "window.__HUGO_HTTP__={http:?};window.__HUGO_WS__={ws:?};window.__HUGO_API_TOKEN__={api_token:?};window.__OCW_PLATFORM__={:?};",
         std::env::consts::OS
     );
 
@@ -592,7 +664,7 @@ pub fn run() {
         // MUST be the first plugin: when a second launch happens (e.g. the user relaunches
         // while the window is closed-to-tray), this fires in the ALREADY-running instance to
         // surface its healthy window, and the second process exits before it can spawn a
-        // duplicate sidecar — which previously left a window stuck on "Starting coworker…".
+        // duplicate sidecar — which previously left a window stuck on "Starting hugo…".
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             show_main(app);
         }))
@@ -609,6 +681,7 @@ pub fn run() {
             get_keep_awake,
             set_keep_awake,
             start_window_drag,
+            set_window_theme,
             get_dictation_status,
             start_dictation,
             stop_dictation,
@@ -634,12 +707,12 @@ pub fn run() {
                 // The explicit PID matters: under PyInstaller onefile the python process is a
                 // *grandchild* (bootloader in between), so getppid() never points at us and a
                 // reparenting check alone leaks both processes on quit.
-                .env("COWORKER_EXIT_WITH_PARENT", "1")
-                .env("COWORKER_PARENT_PID", std::process::id().to_string())
-                .env("COWORKER_API_TOKEN", &api_token)
+                .env("HUGO_EXIT_WITH_PARENT", "1")
+                .env("HUGO_PARENT_PID", std::process::id().to_string())
+                .env("HUGO_API_TOKEN", &api_token)
                 // This GUI app has no console, so a console-subsystem child would inherit
                 // invalid std handles and crash a few seconds in when uvicorn writes its logs
-                // (the "Starting coworker…" freeze on Windows). Hand it real handles: the
+                // (the "Starting hugo…" freeze on Windows). Hand it real handles: the
                 // server's output goes to a log file so field issues are debuggable at all
                 // ("relay off, no messages" was undiagnosable with everything on /dev/null).
                 // One file per launch, previous run kept as .old.
@@ -668,7 +741,18 @@ pub fn run() {
             let child = match server_cmd.spawn() {
                 Ok(child) => Some(child),
                 Err(e) => {
-                    eprintln!("[coworker] failed to start server sidecar: {e}");
+                    eprintln!("[hugo] failed to start server sidecar: {e}");
+                    // Release builds are windows_subsystem — stderr is invisible. Surface a
+                    // native dialog so "window opens but nothing works" is diagnosable.
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                    app.dialog()
+                        .message(format!(
+                            "Failed to start the Hugo backend:\n\n{e}\n\n\
+                             Check that the Python sidecar / venv is installed, then relaunch."
+                        ))
+                        .title("Hugo — backend failed to start")
+                        .kind(MessageDialogKind::Error)
+                        .blocking_show();
                     None
                 }
             };
@@ -688,11 +772,21 @@ pub fn run() {
 
             // 2. Build the window, injecting the sidecar endpoints before the SPA loads.
             //    Overlay title bar (macOS): traffic lights float over the edge-to-edge UI.
+            // Compact default centered on screen: tall enough that the chat column reads
+            // clearly while the left nav + right rail still fit (see compact layout CSS).
+            // Compact default (logical px), centered. Closing the window only hides to tray —
+            // use tray Quit or packaging/start_hugo.ps1 to reload size.
+            const WIN_W: f64 = 1162.0;
+            const WIN_H: f64 = 640.0;
             let mut builder =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title("Hugo")
-                    .inner_size(1360.0, 900.0)
-                    .min_inner_size(980.0, 640.0)
+                    .inner_size(WIN_W, WIN_H)
+                    .min_inner_size(820.0, 560.0)
+                    .center()
+                    // Native title bar follows the last SPA scheme (Windows stays white
+                    // otherwise while the webview is dark).
+                    .theme(preferred_window_theme())
                     // Let the WEBVIEW receive OS file drags: Tauri's own drag-drop handler
                     // otherwise intercepts them, so the composer's HTML5 onDrop (attach by
                     // dragging a file in) never fired in the desktop shell — browser dev
@@ -711,6 +805,9 @@ pub fn run() {
                     .traffic_light_position(tauri::LogicalPosition::new(19.0, 24.0));
             }
             let win = builder.build()?;
+            // Re-assert size after build — some hosts ignore builder.inner_size on first show.
+            let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize::new(WIN_W, WIN_H)));
+            let _ = win.center();
 
             // Close-to-tray: hide instead of quitting so the sidecar keeps running.
             let w = win.clone();
@@ -741,7 +838,7 @@ pub fn run() {
                         show_main(app);
                         if let Some(w) = app.get_webview_window("main") {
                             let _ = w.eval(
-                                "window.dispatchEvent(new CustomEvent('coworker:open-settings'))",
+                                "window.dispatchEvent(new CustomEvent('hugo:open-settings'))",
                             );
                         }
                     }
@@ -753,7 +850,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building the OpenWorker desktop app")
+        .expect("error while building the Hugo desktop app")
         .run(|app, event| {
             // Also on Exit: belt-and-suspenders in case a quit path reaches teardown without
             // a preceding ExitRequested (observed with macOS Cmd+Q under the tray setup).

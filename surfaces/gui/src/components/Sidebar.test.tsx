@@ -51,6 +51,7 @@ const baseProps = {
   onDeleteSession: vi.fn(),
   onArchiveSession: vi.fn(),
   onTogglePin: vi.fn(),
+  onManageFiles: vi.fn(),
   onManage: vi.fn(),
   onOpenPersona: vi.fn(),
   onManagePersonas: vi.fn(),
@@ -81,11 +82,11 @@ describe("Sidebar group/filter control", () => {
     render(<Sidebar {...baseProps} />);
 
     // personas load drives the surfaces; the RECENT header's group/filter control is always present.
-    const control = await screen.findByLabelText("Group and filter conversations");
+    const control = await screen.findByLabelText("分组与筛选对话");
 
-    // Open the popover and choose "Group by → Persona".
+    // Open the popover and choose "分组方式 → 按助手".
     fireEvent.click(control);
-    fireEvent.click(await screen.findByText("Persona"));
+    fireEvent.click(await screen.findByText("按助手"));
 
     // POSTs the new layout pref.
     await waitFor(() => {
@@ -95,12 +96,12 @@ describe("Sidebar group/filter control", () => {
     });
 
     // Close the popover (it stays open so you can group AND filter in one visit) before asserting
-    // the accordion — otherwise "Ops" also matches the filter-by-coworker checkbox.
+    // the accordion — otherwise "Ops" also matches the filter-by-hugo checkbox.
     fireEvent.click(control);
 
     // Grouped view = the per-persona accordion. The Ops header appears; expanding it lists its
     // session. (Persona configuration moved to Settings ▸ Personas, so there is no header gear.)
-    const opsHeader = await screen.findByText("Ops");
+    const opsHeader = await screen.findByText("运维");
     fireEvent.click(opsHeader);
     expect(screen.getByText("incident watch")).toBeTruthy();
     expect(screen.queryByTitle("About the Ops persona")).toBeNull();
@@ -111,13 +112,34 @@ describe("Chronological list row actions (⋮ menu)", () => {
   // The Recent list sorts by updated_at desc with store order breaking ties, so index 0 = s-ops-1.
   const openOpsMenu = () => fireEvent.click(screen.getAllByTestId("row-menu")[0]);
 
-  it("rename / pin / archive / two-step delete all live behind the row's single kebab", async () => {
-    stubFetch([
+  it("pin / reveal / files / rename / two-step delete all live behind the row's single kebab", async () => {
+    const calls = stubFetch([
       { match: "/v1/personas", method: "GET", json: PERSONAS },
       { match: "/v1/settings", method: "GET", json: { nav_layout: "flat" } },
+      { match: "/v1/workspaces/reveal", method: "POST", json: { ok: true } },
     ]);
     render(<Sidebar {...baseProps} />);
     await screen.findByText("incident watch"); // flat Recent list rendered
+
+    // Pin (unpinned session → 置顶任务).
+    openOpsMenu();
+    expect(screen.getByTestId("row-menu-pin").textContent).toContain("置顶任务");
+    fireEvent.click(screen.getByTestId("row-menu-pin"));
+    expect(baseProps.onTogglePin).toHaveBeenCalledWith("s-ops-1", true);
+
+    // Open in OS file manager.
+    openOpsMenu();
+    fireEvent.click(screen.getByTestId("row-menu-reveal"));
+    await waitFor(() => {
+      const post = calls.find((c) => c.method === "POST" && c.url.includes("/v1/workspaces/reveal"));
+      expect(post).toBeTruthy();
+      expect(post!.body).toMatchObject({ path: "/w" });
+    });
+
+    // In-app file management (rail Access panel).
+    openOpsMenu();
+    fireEvent.click(screen.getByTestId("row-menu-files"));
+    expect(baseProps.onManageFiles).toHaveBeenCalledWith("s-ops-1", "/w", "ops");
 
     // Rename: menu item → inline input → Enter commits.
     openOpsMenu();
@@ -127,21 +149,12 @@ describe("Chronological list row actions (⋮ menu)", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(baseProps.onRenameSession).toHaveBeenCalledWith("s-ops-1", "war room");
 
-    // Pin moved inside the menu (unpinned session → "Pin").
+    // Delete is two-step: first click arms ("确认删除？"), the second deletes.
     openOpsMenu();
-    fireEvent.click(screen.getByTestId("row-menu-pin"));
-    expect(baseProps.onTogglePin).toHaveBeenCalledWith("s-ops-1", true);
-
-    // Archive.
-    openOpsMenu();
-    fireEvent.click(screen.getByTestId("row-menu-archive"));
-    expect(baseProps.onArchiveSession).toHaveBeenCalledWith("s-ops-1", true);
-
-    // Delete is two-step: first click arms ("Delete?"), the second deletes.
-    openOpsMenu();
+    expect(screen.getByTestId("row-menu-delete").textContent).toContain("删除任务");
     fireEvent.click(screen.getByTestId("row-menu-delete"));
     expect(baseProps.onDeleteSession).not.toHaveBeenCalled();
-    expect(screen.getByTestId("row-menu-delete").textContent).toContain("Delete?");
+    expect(screen.getByTestId("row-menu-delete").textContent).toContain("确认删除？");
     fireEvent.click(screen.getByTestId("row-menu-delete"));
     expect(baseProps.onDeleteSession).toHaveBeenCalledWith("s-ops-1");
   });
@@ -162,6 +175,38 @@ describe("Chronological list row actions (⋮ menu)", () => {
     expect(screen.getByTestId("row-menu-rename")).toBeTruthy();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("row-menu-rename")).toBeNull();
+  });
+
+  it("suppresses the browser context menu and shows a right-side hover preview", async () => {
+    stubFetch([
+      { match: "/v1/personas", method: "GET", json: PERSONAS },
+      { match: "/v1/settings", method: "GET", json: { nav_layout: "flat" } },
+    ]);
+    render(<Sidebar {...baseProps} />);
+    const title = await screen.findByText("incident watch");
+    const row = title.closest('[data-testid="session-row"]') as HTMLElement;
+
+    // Native Refresh/Save/Print menu must not appear — preventDefault on contextmenu.
+    expect(fireEvent.contextMenu(row)).toBe(false);
+
+    vi.useFakeTimers();
+    fireEvent.mouseEnter(row);
+    expect(screen.queryByTestId("session-row-preview")).toBeNull();
+    await vi.advanceTimersByTimeAsync(300);
+    const tip = screen.getByTestId("session-row-preview");
+    expect(tip.textContent).toContain("incident watch");
+    expect(tip.textContent).toContain("本地任务");
+    expect(tip.textContent).toContain("/w");
+    expect(tip.textContent).toContain("更新于");
+
+    // Pin control on the left of the preview.
+    fireEvent.click(screen.getByTestId("session-row-preview-pin"));
+    expect(baseProps.onTogglePin).toHaveBeenCalledWith("s-ops-1", true);
+
+    fireEvent.mouseLeave(row);
+    await vi.advanceTimersByTimeAsync(200); // delayed hide so the pin stays clickable
+    expect(screen.queryByTestId("session-row-preview")).toBeNull();
+    vi.useRealTimers();
   });
 });
 
@@ -217,14 +262,14 @@ describe("New-session split button", () => {
     expect(baseProps.onNewSession).toHaveBeenCalledWith("cowork");
   });
 
-  it("primary starts the last-used persona; the menu lists enabled personas + Manage personas…", async () => {
+  it("primary starts the last-used persona; the menu lists enabled personas + 管理角色…", async () => {
     localStorage.setItem("ocw.flag.personas", "1"); // Manage entry is launch-flagged off
     stubFetch([
       { match: "/v1/personas", method: "GET", json: PERSONAS },
       { match: "/v1/settings", method: "GET", json: { nav_layout: "flat" } },
     ]);
     const { container } = render(<Sidebar {...baseProps} />);
-    await screen.findByLabelText("Group and filter conversations");
+    await screen.findByLabelText("分组与筛选对话");
 
     // Primary action → a new session with the current (last-used) persona.
     fireEvent.click(container.querySelector(".newsplit-primary")!);
@@ -234,32 +279,32 @@ describe("New-session split button", () => {
     fireEvent.click(screen.getByLabelText("Choose a persona"));
     const menu = (await screen.findByText("Start a session as")).closest(".newsplit-menu") as HTMLElement;
     const w = within(menu);
-    expect(w.getByText("Ops")).toBeTruthy();
-    expect(w.getByText("Code")).toBeTruthy();
+    expect(w.getByText("运维")).toBeTruthy();
+    expect(w.getByText("代码")).toBeTruthy();
     expect(w.queryByText("Disabled One")).toBeNull();
-    expect(w.getByText("Manage personas…")).toBeTruthy();
+    expect(w.getByText("管理角色…")).toBeTruthy();
 
     // Selecting a persona starts a session as that persona.
-    fireEvent.click(w.getByText("Ops"));
+    fireEvent.click(w.getByText("运维"));
     expect(baseProps.onNewSession).toHaveBeenCalledWith("ops");
 
-    // "Manage personas…" opens the persona management surface.
+    // "管理角色…" opens the persona management surface.
     fireEvent.click(screen.getByLabelText("Choose a persona"));
-    fireEvent.click(await screen.findByText("Manage personas…"));
+    fireEvent.click(await screen.findByText("管理角色…"));
     expect(baseProps.onManagePersonas).toHaveBeenCalled();
   });
 
-  it("hides Manage personas… while the launch flag is off (the default)", async () => {
+  it("hides 管理角色… while the launch flag is off (the default)", async () => {
     localStorage.removeItem("ocw.flag.personas");
     stubFetch([
       { match: "/v1/personas", method: "GET", json: PERSONAS },
       { match: "/v1/settings", method: "GET", json: { nav_layout: "flat" } },
     ]);
     render(<Sidebar {...baseProps} />);
-    await screen.findByLabelText("Group and filter conversations");
+    await screen.findByLabelText("分组与筛选对话");
     fireEvent.click(screen.getByLabelText("Choose a persona"));
     const menu = (await screen.findByText("Start a session as")).closest(".newsplit-menu") as HTMLElement;
-    expect(within(menu).getByText("Ops")).toBeTruthy();
-    expect(within(menu).queryByText("Manage personas…")).toBeNull();
+    expect(within(menu).getByText("运维")).toBeTruthy();
+    expect(within(menu).queryByText("管理角色…")).toBeNull();
   });
 });

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from coworker.providers import (
+from hugo.providers import (
     AssistantTurn,
     ModelCapabilities,
     OpenAIProvider,
@@ -154,6 +154,29 @@ def test_gpt56_tools_pin_reasoning_effort_none():
     assert "reasoning_effort" not in calls[4] and "reasoning_effort" not in calls[5]
 
 
+def test_deepseek_thinking_defaults_to_high_but_respects_none_and_max():
+    """Normal DeepSeek turns get high thinking; compaction passes none; hard steps may max."""
+    client = _FakeClient(_response(content="x"))
+    provider = OpenAIProvider(client=client)
+    calls = client.chat.completions.calls
+
+    provider.complete(model="deepseek-v4-flash", messages=[])
+    assert calls[0]["reasoning_effort"] == "high"
+    assert calls[0]["extra_body"] == {"thinking": {"type": "enabled"}}
+
+    provider.complete(
+        model="deepseek-v4-flash", messages=[], reasoning_effort="none"
+    )
+    assert calls[1]["reasoning_effort"] == "none"
+    assert "extra_body" not in calls[1]
+
+    provider.complete(
+        model="deepseek-v4-flash", messages=[], reasoning_effort="max"
+    )
+    assert calls[2]["reasoning_effort"] == "max"
+    assert calls[2]["extra_body"] == {"thinking": {"type": "enabled"}}
+
+
 class _EffortRejectingCompletions:
     """Behaves like the live API: tools + any effort other than 'none' → the 400."""
 
@@ -292,7 +315,7 @@ COMPAT_VENDORS = {
 
 
 def test_compat_vendor_descriptors_ship_prefilled_endpoints():
-    from coworker.providers.registry import get_descriptor
+    from hugo.providers.registry import get_descriptor
 
     for name, endpoint in COMPAT_VENDORS.items():
         d = get_descriptor(name)
@@ -305,7 +328,7 @@ def test_compat_vendor_descriptors_ship_prefilled_endpoints():
 
 
 def test_compat_builder_defaults_and_profile_override(monkeypatch):
-    from coworker.providers.registry import build_provider_client
+    from hugo.providers.registry import build_provider_client
 
     p = build_provider_client("zai", {"api_key": "zk"}, None)
     assert p._base_url == COMPAT_VENDORS["zai"]
@@ -317,7 +340,7 @@ def test_compat_builder_defaults_and_profile_override(monkeypatch):
 
 
 def test_compat_builder_env_key_fallback(monkeypatch):
-    from coworker.providers.registry import build_provider_client
+    from hugo.providers.registry import build_provider_client
 
     monkeypatch.setenv("DEEPSEEK_API_KEY", "ds-key")
     p = build_provider_client("deepseek", {}, None)
@@ -330,7 +353,7 @@ def test_compat_builder_never_leaks_the_openai_key(monkeypatch):
     a missing vendor key fails fast with a vendor-named error instead."""
     import pytest
 
-    from coworker.providers.registry import build_provider_client
+    from hugo.providers.registry import build_provider_client
 
     monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-real")
     monkeypatch.delenv("MOONSHOT_API_KEY", raising=False)
@@ -339,7 +362,7 @@ def test_compat_builder_never_leaks_the_openai_key(monkeypatch):
 
 
 def test_compat_models_route_and_get_tool_capabilities():
-    from coworker.providers.router import ProviderRouter
+    from hugo.providers.router import ProviderRouter
 
     router = ProviderRouter.__new__(
         ProviderRouter
@@ -363,8 +386,8 @@ def test_compat_models_route_and_get_tool_capabilities():
 def test_compat_recommended_models_are_in_the_suggested_lists():
     """set_provider only auto-adds the recommended model if it's in _suggested_models —
     keep the registry and the manager's COMPAT_MODELS table in lockstep."""
-    from coworker.providers.registry import get_descriptor
-    from coworker.server.manager import SessionManager
+    from hugo.providers.registry import get_descriptor
+    from hugo.server.manager import SessionManager
 
     for name in COMPAT_VENDORS:
         d = get_descriptor(name)
@@ -389,7 +412,7 @@ def test_matrix_answers_capabilities_for_reseller_ids():
 
 
 def test_matrix_labels_and_custom_model_fallback():
-    from coworker.providers.matrix import MATRIX, model_labels
+    from hugo.providers.matrix import MATRIX, model_labels
 
     labels = model_labels()
     assert labels["together:zai-org/GLM-5.2"] == "GLM-5.2 · via Together"
@@ -406,8 +429,8 @@ def test_matrix_labels_and_custom_model_fallback():
 def test_reseller_descriptors_and_matrix_stay_in_lockstep():
     """Reseller suggested models derive from the matrix, and each descriptor's
     recommended model must be one of them (set_provider's auto-add depends on it)."""
-    from coworker.providers.matrix import models_for_provider
-    from coworker.providers.registry import get_descriptor
+    from hugo.providers.matrix import models_for_provider
+    from hugo.providers.registry import get_descriptor
 
     for name in ("together", "fireworks", "openrouter"):
         d = get_descriptor(name)

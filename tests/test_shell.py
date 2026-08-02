@@ -12,9 +12,9 @@ import time
 
 import pytest
 
-from coworker.permissions import PermissionEngine
-from coworker.tools import ToolRegistry
-from coworker.tools.shell import LocalExecutor, shell_tools
+from hugo.permissions import PermissionEngine
+from hugo.tools import ToolRegistry
+from hugo.tools.shell import LocalExecutor, shell_tools
 
 _WIN = sys.platform == "win32"
 
@@ -73,12 +73,57 @@ def test_large_output_truncated_keeps_tail(tmp_path):
     try:
         result = ex.run(PRINT_1000)
         assert result["truncated"] is True
+        assert result["kept"] == "tail"
+        assert result["omitted_chars"] > 0
+        assert result["shell"] in ("powershell", "bash")
         assert len(result["output"]) <= 200
         # the END survives (where test/build verdicts live), the head is dropped
         assert "line1000" in result["output"]
         assert "line1\n" not in result["output"]
     finally:
         ex.close()
+
+
+def test_run_shell_schema_declares_dialect():
+    from hugo.tools.shell import _RUN_SHELL_SCHEMA
+
+    desc = _RUN_SHELL_SCHEMA["function"]["description"]
+    cmd_desc = _RUN_SHELL_SCHEMA["function"]["parameters"]["properties"]["command"][
+        "description"
+    ]
+    if _WIN:
+        assert "PowerShell" in desc and "PowerShell" in cmd_desc
+    else:
+        assert "bash" in desc.lower() and "bash" in cmd_desc.lower()
+
+
+@pytest.mark.skipif(not _WIN, reason="UTF-8 Chinese path check is Windows-specific")
+def test_windows_shell_roundtrips_unicode_path(executor, tmp_path):
+    # Non-ASCII folder under the workspace — must survive the UTF-8 REPL init.
+    folder = tmp_path / "音乐测试"
+    folder.mkdir()
+    target = folder / "曲目.txt"
+    target.write_text("ok-unicode\n", encoding="utf-8")
+    # Use a PowerShell literal path (unicode in the command string).
+    cmd = f"Get-Content -LiteralPath '{target}'"
+    result = executor.run(cmd)
+    assert result["exit_code"] == 0
+    assert "ok-unicode" in result["output"]
+    assert result.get("encoding_suspect") is not True
+
+
+def test_encoding_suspect_carries_recovery_hint(executor):
+    # Inject replacement chars the way a mangled code-page decode would.
+    out = executor._result(
+        "echo",
+        0,
+        "bad \ufffd path",
+        timed_out=False,
+        encoding_suspect=True,
+    )
+    assert out["encoding_suspect"] is True
+    assert out["recovery"] == "prefer_ascii_workspace_copy"
+    assert "Do NOT retry" in out["hint"]
 
 
 def test_shell_tool_integration(executor, tmp_path):

@@ -7,12 +7,12 @@ import asyncio
 import httpx
 from fastapi.testclient import TestClient
 
-from coworker.connectors import ConnectorSettings, Gateway, TeamAuth
-from coworker.connectors.base import InteractionEvent, MessageEvent, SessionSource
-from coworker.interactions import encode
-from coworker.providers import ModelCapabilities, ProviderClient
-from coworker.server import create_app
-from coworker.server.manager import SessionManager
+from hugo.connectors import ConnectorSettings, Gateway, TeamAuth
+from hugo.connectors.base import InteractionEvent, MessageEvent, SessionSource
+from hugo.interactions import encode
+from hugo.providers import ModelCapabilities, ProviderClient
+from hugo.server import create_app
+from hugo.server.manager import SessionManager
 
 
 class NoTurnsProvider(ProviderClient):

@@ -61,12 +61,12 @@
 </head>
 <body>
 <div class="intro">
-  <b>§37 — four composer states for local voice input.</b> The references establish the useful rhythm; this mock translates it into OpenCoworker’s existing composer controls.
+  <b>§37 — four composer states for local voice input.</b> The references establish the useful rhythm; this mock translates it into OpenHugo’s existing composer controls.
   <ul>
     <li>The live waveform means <b>the microphone is listening</b>, not that inference is already complete.</li>
     <li>Transcribing is intentionally quiet because it will often last less than a second.</li>
     <li>The transcript always lands as a normal editable draft. Nothing sends automatically.</li>
-    <li><b>Conversation invariant:</b> these are mid-conversation states, so no model name or model picker appears in the composer. OpenCoworker fixes the model after the first turn; the model picker exists only on a fresh conversation and the fixed model is shown in the conversation header.</li>
+    <li><b>Conversation invariant:</b> these are mid-conversation states, so no model name or model picker appears in the composer. OpenHugo fixes the model after the first turn; the model picker exists only on a fresh conversation and the fixed model is shown in the conversation header.</li>
   </ul>
 </div>
 <div class="sequence"><span>Ready</span><i>→ click mic →</i><span>Listening</span><i>→ stop →</i><span>Transcribing</span><i>→</i><span>Draft inserted</span></div>
@@ -74,7 +74,7 @@
 <section class="state">
   <div class="state-head"><span class="num">1</span><h2>Ready at rest</h2><span class="explain">Voice Input is configured; mic is available in the normal row.</span></div>
   <div class="composer">
-    <div class="draft placeholder">Ask OpenCoworker anything…</div>
+    <div class="draft placeholder">Ask OpenHugo anything…</div>
     <div class="row">
       <button class="icon-btn plus" aria-label="Attach">＋</button><button class="mode">Ask for approval⌄</button>
       <span class="spacer"></span>

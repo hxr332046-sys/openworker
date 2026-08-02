@@ -354,7 +354,7 @@ export function Onboarding({ onDone }: { onDone: (next?: "work" | "gallery" | "a
               <span className="text-faint self-center">›</span>
             </button>
 
-            {/* The Specialist-coworkers gallery card and the per-session-scope line stay HIDDEN
+            {/* The Specialist-hugos gallery card and the per-session-scope line stay HIDDEN
                 (owner call 2026-07-12); the finish("gallery") plumbing remains for their return. */}
 
             <p className="text-[11px] text-faint text-center mt-auto pt-5">
