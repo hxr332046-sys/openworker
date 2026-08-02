@@ -262,6 +262,48 @@ def test_add_root_before_first_turn_persists(tmp_path):
     assert record is not None and record.agent == "cowork"
 
 
+def test_in_app_fs_list_mkdir_rename_delete(tmp_path):
+    """In-app file browser: list / mkdir / rename / delete stay sandboxed to session roots."""
+    mgr = _cowork_manager(tmp_path)
+    rw = tmp_path / "proj"
+    rw.mkdir()
+    (rw / "readme.txt").write_text("hi", encoding="utf-8")
+    sid = "fs-sess"
+    mgr.get_engine(sid, agent="cowork")
+    mgr.add_root(sid, str(rw), writable=True)
+    root = str(rw.resolve())
+
+    listing = mgr.list_fs(sid, root, "")
+    assert listing["ok"] is True
+    assert listing["writable"] is True
+    names = {e["name"] for e in listing["entries"]}
+    assert "readme.txt" in names
+
+    # Unauthorized / traversal
+    assert mgr.list_fs(sid, str(tmp_path), "")["ok"] is False
+    assert mgr.list_fs(sid, root, "../..")["ok"] is False
+
+    created = mgr.mkdir_fs(sid, root, "", "docs")
+    assert created["ok"] is True
+    assert {e["name"] for e in created["entries"]} >= {"docs", "readme.txt"}
+
+    renamed = mgr.rename_fs(sid, root, "docs", "notes")
+    assert renamed["ok"] is True
+    assert "notes" in {e["name"] for e in renamed["entries"]}
+    assert "docs" not in {e["name"] for e in renamed["entries"]}
+
+    deleted = mgr.delete_fs(sid, root, "notes")
+    assert deleted["ok"] is True
+    assert "notes" not in {e["name"] for e in deleted["entries"]}
+    assert not (rw / "notes").exists()
+
+    # Read-only root rejects mutations
+    ro = tmp_path / "readonly"
+    ro.mkdir()
+    mgr.add_root(sid, str(ro), writable=False)
+    assert mgr.mkdir_fs(sid, str(ro.resolve()), "", "nope")["ok"] is False
+
+
 # -- Slice D: request_directory (interactive grant) ----------------------------
 
 

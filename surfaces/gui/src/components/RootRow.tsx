@@ -12,6 +12,8 @@ export function RootRow({
   branch,
   onToggle,
   onRemove,
+  onBrowse,
+  browsing,
 }: {
   root: RootInfo;
   busy?: boolean;
@@ -20,14 +22,17 @@ export function RootRow({
   branch?: string | null;
   onToggle: (r: RootInfo) => void;
   onRemove: (path: string) => void;
+  /** Open the in-app file browser for this root. */
+  onBrowse?: (path: string) => void;
+  browsing?: boolean;
 }) {
   const label = root.primary
     ? scratchPrimary
-      ? "Temporary space"
+      ? "临时空间"
       : baseName(root.path)
     : root.label;
   return (
-    <div className={"root-row" + (root.exists ? "" : " missing")}>
+    <div className={"root-row" + (root.exists ? "" : " missing") + (browsing ? " browsing" : "")}>
       <Icon name="folder" size={14} className="root-ico" />
       <span className="root-text" title={root.path}>
         <span className="root-label">
@@ -43,16 +48,28 @@ export function RootRow({
         <span className="root-path">{root.path}</span>
       </span>
       {!root.exists && <span className="root-tag warn">missing</span>}
+      {onBrowse && root.exists && (
+        <button
+          className="root-browse"
+          onClick={() => onBrowse(root.path)}
+          disabled={busy}
+          title="在面板中浏览"
+          aria-label={`浏览 ${label}`}
+          data-testid="root-browse"
+        >
+          浏览
+        </button>
+      )}
       <button
         className={"root-access" + (root.writable ? " rw" : " ro")}
         onClick={() => onToggle(root)}
         disabled={busy || root.primary}
-        title={root.primary ? "The main workspace is always read-write" : "Toggle read-only / read-write"}
+        title={root.primary ? "主工作区始终可读可写" : "切换只读 / 可写"}
       >
-        {root.writable ? "Read-write" : "Read-only"}
+        {root.writable ? "可写" : "只读"}
       </button>
       {!root.primary && (
-        <button className="root-x" onClick={() => onRemove(root.path)} disabled={busy} title="Remove">
+        <button className="root-x" onClick={() => onRemove(root.path)} disabled={busy} title="移除">
           ×
         </button>
       )}

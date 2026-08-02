@@ -791,7 +791,8 @@ function UsageChip({
                           "缓存命中",
                           formatCacheHit(t.cache_read, t.input + t.cache_read + t.cache_write),
                         )}
-                        {stat("缓存写入", t.cache_write)}
+                        {/* Cache-write is Anthropic-style; DeepSeek etc. report 0 — hide the empty row. */}
+                        {t.cache_write > 0 ? stat("缓存写入", t.cache_write) : null}
                         {stat("输入合计", t.input + t.cache_read + t.cache_write)}
                       </>
                     ) : (

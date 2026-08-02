@@ -636,6 +636,14 @@ def create_app(manager: SessionManager) -> FastAPI:
         # skill/artifact reveal). Used by the session row menu "在资源管理器打开".
         return manager.reveal_folder(str((body or {}).get("path", "")))
 
+    @app.post("/v1/workspaces/label")
+    def set_workspace_label(body: dict) -> dict[str, Any]:
+        # Sidebar "重命名项目" — nickname only; on-disk path and session data stay put.
+        body = body or {}
+        return manager.set_workspace_label(
+            str(body.get("path", "")), str(body.get("label", ""))
+        )
+
     @app.get("/v1/workspaces/trusted")
     def trusted_workspaces() -> dict[str, Any]:
         return {"workspaces": manager.trusted_workspaces()}
@@ -653,13 +661,62 @@ def create_app(manager: SessionManager) -> FastAPI:
         # paths from web file dialogs). Off the event loop: blocks until pick/cancel.
         return await asyncio.to_thread(manager.pick_native_folder)
 
+    @app.get("/v1/workspaces/fs")
+    def workspace_fs_list(path: str = "") -> dict[str, Any]:
+        # In-app project picker: browse any local folder (same local-sidecar trust as pick).
+        return manager.list_disk(path)
+
+    @app.post("/v1/workspaces/fs")
+    def workspace_fs_mutate(body: dict) -> dict[str, Any]:
+        body = body or {}
+        action = str(body.get("action", "")).strip().lower()
+        path = str(body.get("path", ""))
+        if action == "mkdir":
+            return manager.mkdir_disk(path, str(body.get("name", "")))
+        if action == "rename":
+            return manager.rename_disk(path, str(body.get("name", "")))
+        if action == "delete":
+            return manager.delete_disk(path)
+        return {"ok": False, "error": f"unknown action: {action}"}
+
     @app.get("/v1/sessions")
     def sessions(workspace: str | None = None) -> dict[str, Any]:
-        return {"sessions": manager.list_sessions(workspace)}
+        return {
+            "sessions": manager.list_sessions(workspace),
+            "workspace_labels": manager.workspace_labels(),
+        }
 
     @app.get("/v1/sessions/{session_id}/messages")
     def session_messages(session_id: str) -> dict[str, Any]:
         return {"messages": manager.session_messages(session_id)}
+
+    @app.get("/v1/sessions/{session_id}/tips")
+    def session_tips(session_id: str) -> dict[str, Any]:
+        return manager.list_tips(session_id)
+
+    @app.post("/v1/sessions/{session_id}/rewind")
+    async def session_rewind(session_id: str, body: dict) -> dict[str, Any]:
+        body = body or {}
+        keep = body.get("keep_through")
+        try:
+            keep_through = int(keep)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "keep_through must be an integer", "code": 400}
+        result = await asyncio.to_thread(manager.rewind, session_id, keep_through)
+        if result.get("ok"):
+            await manager.broadcast_session(
+                session_id,
+                {
+                    "type": "history_rewound",
+                    "data": {
+                        "keep_through": result.get("keep_through"),
+                        "message_count": result.get("message_count"),
+                        "tip_id": result.get("tip_id"),
+                        "restored_files": True,
+                    },
+                },
+            )
+        return result
 
     @app.patch("/v1/sessions/{session_id}")
     def session_patch(session_id: str, body: dict) -> dict[str, Any]:
@@ -676,6 +733,13 @@ def create_app(manager: SessionManager) -> FastAPI:
     def session_delete(session_id: str) -> dict[str, Any]:
         return manager.delete_session(session_id)
 
+    @app.post("/v1/sessions/{session_id}/reveal")
+    def session_reveal(session_id: str, body: dict) -> dict[str, Any]:
+        # Sidebar task menu: "在资源管理器打开" → project; "对话管理" → conversation log dir.
+        return manager.reveal_session(
+            session_id, str((body or {}).get("target", "project"))
+        )
+
     @app.get("/v1/sessions/{session_id}/roots")
     def session_roots(session_id: str) -> dict[str, Any]:
         return {"roots": manager.get_roots(session_id)}
@@ -690,6 +754,30 @@ def create_app(manager: SessionManager) -> FastAPI:
     @app.delete("/v1/sessions/{session_id}/roots")
     def session_remove_root(session_id: str, path: str) -> dict[str, Any]:
         return manager.remove_root(session_id, path)
+
+    @app.get("/v1/sessions/{session_id}/fs")
+    def session_fs_list(
+        session_id: str, root: str = "", rel: str = ""
+    ) -> dict[str, Any]:
+        # In-app file browser: list one directory under an authorized session root.
+        return manager.list_fs(session_id, root, rel)
+
+    @app.post("/v1/sessions/{session_id}/fs")
+    def session_fs_mutate(session_id: str, body: dict) -> dict[str, Any]:
+        # In-app file browser mutations: mkdir | rename | delete (sandboxed to session roots).
+        body = body or {}
+        action = str(body.get("action", "")).strip().lower()
+        root = str(body.get("root", ""))
+        rel = str(body.get("rel", ""))
+        if action == "mkdir":
+            return manager.mkdir_fs(session_id, root, rel, str(body.get("name", "")))
+        if action == "rename":
+            return manager.rename_fs(
+                session_id, root, rel, str(body.get("name", ""))
+            )
+        if action == "delete":
+            return manager.delete_fs(session_id, root, rel)
+        return {"ok": False, "error": f"unknown action: {action}"}
 
     @app.get("/v1/sessions/{session_id}/artifacts")
     def session_artifacts(session_id: str) -> dict[str, Any]:
@@ -1812,6 +1900,24 @@ def create_app(manager: SessionManager) -> FastAPI:
                     await manager.broadcast_session(
                         session_id, {"type": event.type.value, "data": event.data}
                     )
+                    if event.type.value == "turn_start":
+                        # Perfect timeline tip: snapshot workspace after the user message lands.
+                        tip = await asyncio.to_thread(
+                            manager.maybe_create_turn_tip, session_id, engine
+                        )
+                        if tip and not tip.get("error"):
+                            await manager.broadcast_session(
+                                session_id, {"type": "checkpoint_tip", "data": tip}
+                            )
+                    elif event.type.value == "tool_finished":
+                        data = event.data or {}
+                        manager.note_tool_mutation(
+                            session_id,
+                            str(data.get("name") or ""),
+                            data.get("arguments")
+                            if isinstance(data.get("arguments"), dict)
+                            else None,
+                        )
                     if event.type.value in _CHECKPOINTS:
                         manager.save(session_id, engine)
             finally:

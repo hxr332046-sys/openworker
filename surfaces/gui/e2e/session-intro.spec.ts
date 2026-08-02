@@ -1,42 +1,31 @@
-// Start-screen template tasks (§27): three concrete rows, no icon tiles, no "Set me up" list.
-// Sub-lines are outcome-voiced; connection state lives in the dots + the trailing action.
-// Gated row (source not live for this session) → "Configure ›" expands the rail's Access
-// section (§32); ready row → click prefills the composer with the template stem.
+// Start-screen template tasks (§27): three concrete rows. First card opens/creates a project
+// directory; gated connector rows still Configure › → Access section.
 import { expect } from "@playwright/test";
 import { test } from "./fixtures";
 
-test("three rows, no Set-me-up; gated rows show Configure › and expand the rail's Access section", async ({
+test("three rows; gated rows show 配置 and expand the rail's Access section", async ({
   page,
 }) => {
   await page.goto("/");
-  await expect(page.getByText("What should we produce?")).toBeVisible();
+  await expect(page.getByText("我们要产出什么？")).toBeVisible();
 
-  // Exactly the three template tasks; the old setup list is gone.
   await expect(page.locator(".task-card")).toHaveCount(3);
-  await expect(page.getByText("Set me up (optional)")).toHaveCount(0);
-  await expect(page.getByText("Give me access to a folder")).toHaveCount(0);
+  await expect(page.getByText("打开或创建项目目录")).toBeVisible();
 
-  // Fixture session state: slack + github live, hubspot not → the HubSpot row is gated,
-  // with the Configure affordance visible AT REST (no hover needed — it IS the row's action);
-  // the github+slack automation row has everything it needs.
+  // Fixture: slack + github live, hubspot not → HubSpot gated.
   const hs = page.getByTestId("intro-task-hubspot");
-  await expect(hs).toContainText("Configure ›");
+  await expect(hs).toContainText("配置 ›");
   await expect(hs.locator(".task-card-act")).toHaveCSS("opacity", "1");
-  await expect(page.getByTestId("intro-task-github-slack")).toContainText("Start →");
+  await expect(page.getByTestId("intro-task-github-slack")).toContainText("开始 →");
 
-  // Sub-lines describe the task's outcome, never connection state.
-  await expect(hs).toContainText("Sources, stages, and who needs follow-up");
-  await expect(hs).not.toContainText(/connect/i);
+  await expect(hs).toContainText("来源、阶段，以及需要跟进的对象");
 
-  // Configure → the rail's Access section expands (§32), not a bespoke setup surface.
   await hs.click();
-  await expect(page.getByRole("region", { name: "Session access" })).toBeVisible();
-  // No composer prefill happened on the gated click.
-  await expect(page.getByPlaceholder(/Ask the hugo/)).toHaveValue("");
+  await expect(page.getByRole("region", { name: /Session access|访问|工作区/i })).toBeVisible();
+  await expect(page.getByPlaceholder(/向 Hugo/)).toHaveValue("");
 });
 
-test("ready rows reveal Start → on hover and prefill the composer", async ({ page }) => {
-  // Make every source live for this session (registered after the fixture's routes → wins).
+test("ready rows reveal 开始 → on hover and prefill the composer", async ({ page }) => {
   await page.route("**/v1/sessions/*/connections*", (route) =>
     route.fulfill({
       contentType: "application/json",
@@ -54,35 +43,32 @@ test("ready rows reveal Start → on hover and prefill the composer", async ({ p
   await page.goto("/");
 
   const hs = page.getByTestId("intro-task-hubspot");
-  await expect(hs).toContainText("Start →");
-  // The action is hover-revealed on ready rows (hidden at rest).
+  await expect(hs).toContainText("开始 →");
   await expect(hs.locator(".task-card-act")).toHaveCSS("opacity", "0");
   await hs.hover();
   await expect(hs.locator(".task-card-act")).toHaveCSS("opacity", "1");
 
   await hs.click();
-  await expect(page.getByPlaceholder(/Ask the hugo/)).toHaveValue(/HubSpot leads/);
+  await expect(page.getByPlaceholder(/向 Hugo/)).toHaveValue(/HubSpot/);
 
-  // Both sources live → the automation row is ready too; its prefill is the recipe stem.
   const gh = page.getByTestId("intro-task-github-slack");
-  await expect(gh).toContainText("Start →");
+  await expect(gh).toContainText("开始 →");
   await gh.click();
-  await expect(page.getByPlaceholder(/Ask the hugo/)).toHaveValue(/weekly progress report/);
+  await expect(page.getByPlaceholder(/向 Hugo/)).toHaveValue(/每周进度报告|GitHub/);
 });
 
-test("folder task opens the inline add-folder form; adding a folder prefills the composer", async ({
+test("project-directory browser is always visible; opening a folder prefills the composer", async ({
   page,
 }) => {
   await page.goto("/");
 
-  // No shared folder yet (the fixture root is the primary scratch) → the row expands the form.
-  await page.getByTestId("intro-task-folder").click();
-  const path = page.getByPlaceholder("Choose or paste a folder path…");
-  await expect(path).toBeVisible();
-  await path.fill("/Users/me/Reports");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  // Always-on in-app browser (no click-to-expand).
+  await expect(page.getByTestId("project-folder-form")).toBeVisible();
+  await expect(page.getByTestId("disk-browser")).toBeVisible();
+  await expect(page.getByTestId("intro-task-folder")).toContainText("浏览文件夹");
 
-  await expect(page.getByPlaceholder(/Ask the hugo/)).toHaveValue(
-    /Analyze the files in this folder/,
-  );
+  await page.getByTestId("disk-browser-row").filter({ hasText: "Reports" }).click();
+  await page.getByRole("button", { name: "打开", exact: true }).click();
+
+  await expect(page.getByPlaceholder(/向 Hugo/)).toHaveValue(/已打开项目「Reports」/);
 });

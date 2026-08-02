@@ -915,6 +915,15 @@ button.btn.danger { color: var(--accent); }
 .root-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; }
 .root-row:hover { background: var(--paper); }
 .root-row.missing { opacity: 0.6; }
+.root-row.browsing { background: var(--accentSoft); }
+.root-browse {
+  font-size: 11px;
+  color: var(--accent);
+  padding: 2px 6px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.root-browse:hover { background: var(--panel); }
 .root-ico { color: var(--muted); flex: none; }
 .root-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .root-label { font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -931,6 +940,253 @@ button.btn.danger { color: var(--accent); }
 .root-x:hover { color: var(--ink); }
 .roots-add { padding: 8px 2px 2px; border-top: 1px solid var(--line); margin-top: 6px; }
 .roots-err { color: var(--danger); font-size: 12px; padding: 6px 6px 2px; }
+
+/* In-app file browser (Access rail) */
+.file-browser {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.file-browser-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+.file-browser-nav, .file-browser-close {
+  width: 22px; height: 22px;
+  display: grid; place-items: center;
+  border-radius: 6px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.file-browser-nav:hover:not(:disabled), .file-browser-close:hover { background: var(--panel); color: var(--ink); }
+.file-browser-nav:disabled { opacity: 0.35; }
+.file-browser-crumbs {
+  flex: 1; min-width: 0;
+  display: flex; align-items: center; flex-wrap: wrap;
+  font-size: 11.5px; color: var(--muted);
+}
+.file-browser-crumb {
+  max-width: 7rem;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--ink);
+}
+.file-browser-crumb:hover { color: var(--accent); }
+.file-browser-sep { margin: 0 2px; color: var(--faint); }
+.file-browser-toolbar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.file-browser-list { max-height: 220px; overflow-y: auto; padding: 4px; }
+.file-browser-list-tall { max-height: 280px; }
+.file-browser-crumb.current {
+  cursor: default;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.disk-browser { margin-top: 0; }
+.intro-addfolder .file-browser { margin-top: 0; }
+
+/* Explorer-style master/detail (VS Code / Windows Explorer pattern) */
+.disk-explorer {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.disk-explorer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  flex-shrink: 0;
+}
+.disk-explorer-split {
+  /* Fixed viewport — never grows with file count; panes scroll inside. */
+  height: 300px;
+  display: flex;
+  min-height: 0;
+  max-height: 300px;
+}
+.disk-explorer-tree {
+  width: 38%;
+  min-width: 120px;
+  max-width: 220px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--paper);
+}
+.disk-explorer-detail {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+}
+.disk-pane-head {
+  flex-shrink: 0;
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--faint);
+  border-bottom: 1px solid var(--line);
+  letter-spacing: 0.02em;
+}
+.disk-detail-path {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.disk-pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.disk-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 26px;
+  padding-right: 4px;
+}
+.disk-tree-row:hover { background: var(--panel); }
+.disk-tree-row.active { background: var(--accentSoft); }
+.disk-tree-twistie {
+  width: 18px; height: 18px;
+  display: grid; place-items: center;
+  color: var(--faint);
+  flex-shrink: 0;
+  border-radius: 4px;
+}
+.disk-tree-twistie:hover { background: var(--line); color: var(--ink); }
+.disk-tree-label {
+  flex: 1; min-width: 0;
+  display: flex; align-items: center; gap: 5px;
+  text-align: left;
+  font-size: 12px; color: var(--ink);
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.disk-tree-loading { font-size: 11px; color: var(--faint); padding: 2px 0 4px; }
+.disk-detail-cols {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.5rem 4.5rem 4rem;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 10.5px;
+  color: var(--faint);
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+.disk-detail-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.5rem 4.5rem 4rem;
+  gap: 4px;
+  align-items: center;
+  padding: 3px 8px;
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--ink);
+  position: relative;
+}
+.disk-detail-row:hover { background: var(--paper); }
+.disk-detail-name {
+  display: flex; align-items: center; gap: 6px;
+  min-width: 0; text-align: left; color: inherit;
+}
+.disk-detail-row .col-modified,
+.disk-detail-row .col-type,
+.disk-detail-row .col-size {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.disk-detail-row .col-size { text-align: right; }
+.disk-detail-actions {
+  display: none;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  gap: 2px;
+  background: var(--paper);
+  padding-left: 4px;
+}
+.disk-detail-row:hover .disk-detail-actions { display: inline-flex; }
+.disk-detail-actions button {
+  width: 22px; height: 22px;
+  display: grid; place-items: center;
+  border-radius: 5px; color: var(--faint);
+}
+.disk-detail-actions button:hover { background: var(--panel); color: var(--ink); }
+.disk-detail-actions button.danger:hover { color: var(--danger); }
+
+@media (max-width: 640px) {
+  .disk-explorer-split { height: 280px; max-height: 280px; }
+  .disk-explorer-tree { width: 34%; max-width: 160px; }
+  .disk-detail-cols .col-modified,
+  .disk-detail-row .col-modified { display: none; }
+  .disk-detail-cols,
+  .disk-detail-row {
+    grid-template-columns: minmax(0, 1fr) 4.5rem 3.5rem;
+  }
+}
+.file-browser-row {
+  display: flex; align-items: center; gap: 4px;
+  padding: 3px 4px;
+  border-radius: 6px;
+}
+.file-browser-row:hover { background: var(--paper); }
+.file-browser-open {
+  flex: 1; min-width: 0;
+  display: flex; align-items: center; gap: 6px;
+  text-align: left;
+  font-size: 12.5px; color: var(--ink);
+}
+.file-browser-open:disabled { cursor: default; }
+.file-browser-actions {
+  display: none; align-items: center; gap: 2px;
+}
+.file-browser-row:hover .file-browser-actions { display: inline-flex; }
+.file-browser-actions button {
+  width: 22px; height: 22px;
+  display: grid; place-items: center;
+  border-radius: 5px; color: var(--faint);
+}
+.file-browser-actions button:hover { background: var(--panel); color: var(--ink); }
+.file-browser-actions button.danger:hover { color: var(--danger); }
+.file-browser-inline { display: flex; align-items: center; gap: 6px; width: 100%; }
+.file-browser-inline.grow { flex: 1; min-width: 0; }
+.file-browser-input {
+  flex: 1; min-width: 0;
+  font-size: 12px;
+  padding: 3px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  outline: none;
+}
+.file-browser-mini { font-size: 11px !important; padding: 2px 8px !important; }
 
 /* add-folder form (shared: roots popover + session start panel) */
 .addfolder-trigger {
@@ -1000,6 +1256,14 @@ button.btn.danger { color: var(--accent); }
 }
 .task-card:hover .task-card-act { opacity: 1; color: var(--accent); }
 .task-card.gated .task-card-act { opacity: 1; color: var(--accent); }
+.task-card-static { cursor: default; }
+.task-card-static:hover .task-card-title { color: inherit; }
+.task-card-static .task-card-act { opacity: 1; color: var(--accent); }
+.task-card-static button.task-card-act {
+  cursor: pointer;
+  background: none; border: none; font: inherit; padding: 0;
+}
+.task-card-static button.task-card-act:hover { text-decoration: underline; }
 
 /* Topbar "Artifacts (N)" affordance, shown when the side panel is hidden */
 .topbar-artifacts-btn {

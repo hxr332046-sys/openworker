@@ -820,6 +820,48 @@ def test_open_invalid_workspace(tmp_path):
     assert bad["ok"] is False
 
 
+def test_workspace_disk_fs_list_mkdir_rename_delete(tmp_path):
+    """In-app project picker: browse / mkdir / rename / delete on local disk."""
+    from hugo.server import SessionManager, create_app
+
+    mgr = SessionManager(data_dir=tmp_path / "data")
+    client = TestClient(create_app(mgr))
+    root = tmp_path / "disk"
+    root.mkdir()
+    (root / "keep.txt").write_text("x", encoding="utf-8")
+
+    listed = client.get("/v1/workspaces/fs", params={"path": str(root)}).json()
+    assert listed["ok"] is True
+    assert listed["writable"] is True
+    assert {e["name"] for e in listed["entries"]} == {"keep.txt"}
+
+    created = client.post(
+        "/v1/workspaces/fs",
+        json={"action": "mkdir", "path": str(root), "name": "proj"},
+    ).json()
+    assert created["ok"] is True
+    assert "proj" in {e["name"] for e in created["entries"]}
+
+    renamed = client.post(
+        "/v1/workspaces/fs",
+        json={
+            "action": "rename",
+            "path": str(root / "proj"),
+            "name": "myproj",
+        },
+    ).json()
+    assert renamed["ok"] is True
+    assert "myproj" in {e["name"] for e in renamed["entries"]}
+
+    deleted = client.post(
+        "/v1/workspaces/fs",
+        json={"action": "delete", "path": str(root / "myproj")},
+    ).json()
+    assert deleted["ok"] is True
+    assert "myproj" not in {e["name"] for e in deleted["entries"]}
+    assert not (root / "myproj").exists()
+
+
 def test_open_workspace_create(tmp_path):
     client = _client(tmp_path, [])
     fresh = tmp_path / "fresh-project"
@@ -984,6 +1026,96 @@ def test_reveal_workspace_folder(tmp_path, monkeypatch):
     ).json()
     assert missing["ok"] is False
     assert client.post("/v1/workspaces/reveal", json={"path": ""}).json()["ok"] is False
+
+
+def test_workspace_label_is_display_only(tmp_path):
+    """Renaming a project sets a nickname; the folder path and sessions stay unchanged."""
+    from hugo.sessions import SessionRecord
+
+    client = _client(tmp_path, [])
+    mgr = client.app.state.manager
+    project = tmp_path / "bound-project"
+    project.mkdir()
+    mgr.session_store.save(
+        SessionRecord(
+            session_id="s-label-1",
+            workspace=str(project),
+            model="m",
+            mode="interactive",
+            title="t",
+            agent="code",
+            messages=[],
+        )
+    )
+    real = str(project.resolve())
+    res = client.post(
+        "/v1/workspaces/label", json={"path": str(project), "label": "OPEN WORK"}
+    ).json()
+    assert res["ok"] is True
+    assert res["label"] == "OPEN WORK"
+    assert res["labels"].get(real) == "OPEN WORK"
+    # Session workspace path unchanged — no data rewrite.
+    assert mgr.session_store.load("s-label-1").workspace in (str(project), real)
+    assert project.is_dir() and project.name == "bound-project"
+    body = client.get("/v1/sessions").json()
+    assert body["workspace_labels"].get(real) == "OPEN WORK"
+    # Clear nickname.
+    cleared = client.post(
+        "/v1/workspaces/label", json={"path": str(project), "label": ""}
+    ).json()
+    assert cleared["ok"] is True
+    assert real not in (cleared.get("labels") or {})
+
+
+def test_session_reveal_project_and_conversation(tmp_path, monkeypatch):
+    """Sidebar menu: project → bound workspace; conversation → state-dir jsonl parent."""
+    from hugo.sessions import SessionRecord
+
+    client = _client(tmp_path, [])
+    mgr = client.app.state.manager
+    project = tmp_path / "bound-project"
+    project.mkdir()
+    mgr.session_store.save(
+        SessionRecord(
+            session_id="s-reveal-1",
+            workspace=str(project),
+            model="m",
+            mode="interactive",
+            title="t",
+            agent="code",
+            messages=[{"role": "user", "content": "hi"}],
+        )
+    )
+    opened: list[str] = []
+    revealed: list[str] = []
+
+    def fake_open(path):
+        opened.append(str(path))
+        return {"ok": True}
+
+    def fake_reveal(path):
+        revealed.append(str(path))
+        return {"ok": True}
+
+    monkeypatch.setattr(type(mgr), "_open_in_file_manager", staticmethod(fake_open))
+    monkeypatch.setattr(mgr, "_reveal_path", fake_reveal)
+
+    assert client.post(
+        "/v1/sessions/s-reveal-1/reveal", json={"target": "project"}
+    ).json() == {"ok": True}
+    assert opened == [str(project.resolve())]
+
+    conv = mgr.session_store.conversation_path("s-reveal-1")
+    # save() writes the jsonl; reveal should select that file.
+    assert conv.exists()
+    assert client.post(
+        "/v1/sessions/s-reveal-1/reveal", json={"target": "conversation"}
+    ).json() == {"ok": True}
+    assert revealed == [str(conv)]
+
+    assert client.post(
+        "/v1/sessions/missing/reveal", json={"target": "project"}
+    ).json()["ok"] is False
 
 
 def test_pick_native_folder_paths(tmp_path, monkeypatch):

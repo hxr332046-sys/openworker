@@ -36,6 +36,11 @@ from ..unrouted import UnroutedStore
 from ..unattended import UnattendedRegistry
 from ..audit import AuditStore
 from ..config import load_config, workspace_allowed_commands
+from ..checkpoint import (
+    CheckpointError,
+    CheckpointStore,
+    is_scratch_workspace,
+)
 from ..conversations import ConversationStore, title_from
 from ..engine import ApprovalOutcome, Approver, TurnEngine
 from ..roots import RootDir
@@ -141,6 +146,8 @@ class SessionManager:
             base = state_dir()
         base.mkdir(parents=True, exist_ok=True)
         migrate_legacy_db_files(base)
+        self.data_dir = base
+        self.checkpoints = CheckpointStore(base)
 
         self.memory_store: MemoryStore = SQLiteMemoryStore(base / "hugo.db")
         self.audit_store = AuditStore(base / "hugo.db")
@@ -268,6 +275,148 @@ class SessionManager:
             "command_trust": self.workspace_command_trust(resolved),
         }
 
+    def _disk_drive_entries(self) -> list[dict[str, Any]]:
+        """Windows volume roots (C:\\, D:\\, …); empty on other platforms."""
+        if os.name != "nt":
+            return []
+        import string
+
+        out: list[dict[str, Any]] = []
+        for letter in string.ascii_uppercase:
+            root = Path(f"{letter}:/")
+            if root.exists():
+                out.append(
+                    {
+                        "name": f"{letter}:",
+                        "path": str(root.resolve()),
+                        "kind": "dir",
+                        "size": 0,
+                        "modified_at": 0,
+                    }
+                )
+        return out
+
+    def _disk_parent(self, path: Path) -> Optional[str]:
+        parent = path.parent
+        if parent == path:
+            # Already at filesystem root (POSIX / or Windows drive root).
+            return "" if os.name == "nt" else None
+        return str(parent)
+
+    def list_disk(self, path: str = "") -> dict[str, Any]:
+        """In-app project picker: list any local directory (local sidecar trust model).
+
+        Empty `path` on Windows lists drive letters; elsewhere defaults to the home dir.
+        """
+        raw = (path or "").strip()
+        if not raw:
+            if os.name == "nt":
+                return {
+                    "ok": True,
+                    "path": "",
+                    "parent": None,
+                    "writable": False,
+                    "entries": self._disk_drive_entries(),
+                }
+            raw = str(Path.home())
+        try:
+            target = Path(raw).expanduser().resolve()
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        if not target.exists():
+            return {"ok": False, "error": "not found"}
+        if not target.is_dir():
+            return {"ok": False, "error": "not a directory"}
+        entries: list[dict[str, Any]] = []
+        try:
+            children = list(target.iterdir())
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        children.sort(key=lambda p: (not p.is_dir(), p.name.lower()))
+        for child in children:
+            if child.name.startswith("."):
+                continue
+            try:
+                st = child.stat()
+                entries.append(
+                    {
+                        "name": child.name,
+                        "path": str(child.resolve()),
+                        "kind": "dir" if child.is_dir() else "file",
+                        "size": st.st_size if child.is_file() else 0,
+                        "modified_at": st.st_mtime,
+                    }
+                )
+            except OSError:
+                continue
+        writable = os.access(target, os.W_OK)
+        return {
+            "ok": True,
+            "path": str(target),
+            "parent": self._disk_parent(target),
+            "writable": writable,
+            "entries": entries,
+        }
+
+    def mkdir_disk(self, path: str, name: str) -> dict[str, Any]:
+        name = (name or "").strip().replace("\\", "/").split("/")[-1]
+        if not name or name in (".", ".."):
+            return {"ok": False, "error": "invalid name"}
+        parent = (path or "").strip()
+        if not parent:
+            return {"ok": False, "error": "choose a folder first"}
+        listing = self.list_disk(parent)
+        if not listing.get("ok"):
+            return listing
+        if not listing.get("writable"):
+            return {"ok": False, "error": "read-only"}
+        dest = Path(listing["path"]) / name
+        try:
+            dest.mkdir(parents=False, exist_ok=False)
+        except FileExistsError:
+            return {"ok": False, "error": "already exists"}
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        return self.list_disk(listing["path"])
+
+    def rename_disk(self, path: str, new_name: str) -> dict[str, Any]:
+        new_name = (new_name or "").strip().replace("\\", "/").split("/")[-1]
+        if not new_name or new_name in (".", ".."):
+            return {"ok": False, "error": "invalid name"}
+        try:
+            target = Path(path).expanduser().resolve()
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        if not target.exists():
+            return {"ok": False, "error": "not found"}
+        if self._disk_parent(target) in (None, ""):
+            return {"ok": False, "error": "cannot rename root"}
+        dest = target.parent / new_name
+        try:
+            target.rename(dest)
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        return self.list_disk(str(dest.parent))
+
+    def delete_disk(self, path: str) -> dict[str, Any]:
+        try:
+            target = Path(path).expanduser().resolve()
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        if not target.exists():
+            return {"ok": False, "error": "not found"}
+        if self._disk_parent(target) in (None, ""):
+            return {"ok": False, "error": "cannot delete root"}
+        parent = str(target.parent)
+        try:
+            if target.is_dir():
+                shutil.rmtree(target)
+            else:
+                target.unlink()
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        return self.list_disk(parent)
+
     def workspace_command_trust(self, path: str | Path) -> dict[str, Any]:
         if not str(path).strip():
             return {
@@ -338,6 +487,7 @@ class SessionManager:
         excluded — they're workspaces to the session store, but never something a user
         should re-open as a 'project'."""
         scratch = self.scratch_base().resolve()
+        labels = self.session_store.workspace_labels()
         out = []
         for path in self.session_store.recent_workspaces():
             p = Path(path)
@@ -346,8 +496,41 @@ class SessionManager:
                     continue
             except OSError:
                 pass
-            out.append({"path": path, "name": p.name, "exists": p.is_dir()})
+            try:
+                key = str(p.resolve())
+            except OSError:
+                key = path
+            out.append({
+                "path": path,
+                "name": labels.get(path) or labels.get(key) or p.name,
+                "exists": p.is_dir(),
+            })
         return out
+
+    def workspace_labels(self) -> dict[str, str]:
+        return self.session_store.workspace_labels()
+
+    def set_workspace_label(self, path: str, label: str) -> dict[str, Any]:
+        """Display-only project rename. Does not move files or rewrite session workspaces."""
+        raw = (path or "").strip()
+        if not raw:
+            return {"ok": False, "error": "no workspace path"}
+        real = os.path.realpath(raw)
+        # Persist under BOTH the caller path and the resolved path — session rows often
+        # keep the pre-realpath form, and the sidebar groups by that exact string.
+        self.session_store.touch_workspace(raw)
+        self.session_store.touch_workspace(real)
+        self.session_store.set_workspace_label(raw, label)
+        if real != raw:
+            self.session_store.set_workspace_label(real, label)
+        nick = (label or "").strip() or None
+        labels = self.workspace_labels()
+        return {
+            "ok": True,
+            "path": real,
+            "label": nick,
+            "labels": labels,
+        }
 
     DEFAULT_SCRATCH_BASE = "~/Hugo"
 
@@ -1838,6 +2021,9 @@ class SessionManager:
             # Real on-disk secrets location, so the UI shows the OS-native path instead of a
             # hardcoded POSIX one (Windows -> %APPDATA%\hugo, macOS/Linux -> ~/.config).
             "secrets_path": str(self.secrets.path),
+            # Dialogue logs live here (conversations/<session_id>.jsonl) — sidebar "对话管理".
+            "conversations_dir": str(self.session_store.conv_dir.resolve()),
+            "state_dir": str(self.session_store.base.resolve()),
             **self.pdf_settings(),
             **self.compaction_settings_payload(),
         }
@@ -3518,6 +3704,164 @@ class SessionManager:
             self._autotitle_inflight.discard(session_id)
 
     # -- session roots (orphan Cowork: scratch + added folders) ------------------
+    # -- in-app file browser (session-root sandboxed) ---------------------------
+    def _fs_root_entry(
+        self, session_id: str, root_path: str
+    ) -> Optional[dict[str, Any]]:
+        try:
+            want = Path(root_path).expanduser().resolve()
+        except OSError:
+            return None
+        for r in self.get_roots(session_id):
+            try:
+                if Path(r["path"]).expanduser().resolve() == want:
+                    return r
+            except OSError:
+                continue
+        return None
+
+    def _resolve_fs(
+        self, session_id: str, root_path: str, rel: str = ""
+    ) -> tuple[Optional[Path], Optional[Path], bool, Optional[str]]:
+        """Return (root, target, writable, error). `rel` is relative to the authorized root."""
+        from ..roots import PATH_OUT_OF_ROOTS
+
+        entry = self._fs_root_entry(session_id, root_path)
+        if entry is None:
+            return None, None, False, "unauthorized root"
+        try:
+            root = Path(entry["path"]).expanduser().resolve()
+        except OSError as exc:
+            return None, None, False, str(exc)
+        if not root.is_dir():
+            return None, None, False, "root is not a directory"
+        clean = (rel or "").replace("\\", "/").strip("/")
+        if ".." in clean.split("/"):
+            return None, None, False, PATH_OUT_OF_ROOTS
+        target = (root / clean).resolve() if clean else root
+        try:
+            target.relative_to(root)
+        except ValueError:
+            return None, None, False, PATH_OUT_OF_ROOTS
+        return root, target, bool(entry.get("writable")), None
+
+    def list_fs(
+        self, session_id: str, root_path: str, rel: str = ""
+    ) -> dict[str, Any]:
+        root, target, writable, err = self._resolve_fs(session_id, root_path, rel)
+        if err or root is None or target is None:
+            return {"ok": False, "error": err or "resolve failed"}
+        if not target.exists():
+            return {"ok": False, "error": "not found"}
+        if not target.is_dir():
+            return {"ok": False, "error": "not a directory"}
+        entries: list[dict[str, Any]] = []
+        try:
+            children = list(target.iterdir())
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        children.sort(key=lambda p: (not p.is_dir(), p.name.lower()))
+        for child in children:
+            if child.name.startswith("."):
+                continue
+            try:
+                st = child.stat()
+                entries.append(
+                    {
+                        "name": child.name,
+                        "rel": str(child.relative_to(root)).replace("\\", "/"),
+                        "kind": "dir" if child.is_dir() else "file",
+                        "size": st.st_size if child.is_file() else 0,
+                        "modified_at": st.st_mtime,
+                    }
+                )
+            except OSError:
+                continue
+        return {
+            "ok": True,
+            "root": str(root),
+            "rel": (rel or "").replace("\\", "/").strip("/"),
+            "writable": writable,
+            "entries": entries,
+        }
+
+    def mkdir_fs(
+        self, session_id: str, root_path: str, rel: str, name: str
+    ) -> dict[str, Any]:
+        name = (name or "").strip().replace("\\", "/").split("/")[-1]
+        if not name or name in (".", "..") or "/" in name:
+            return {"ok": False, "error": "invalid name"}
+        _root, parent, writable, err = self._resolve_fs(session_id, root_path, rel)
+        if err or parent is None:
+            return {"ok": False, "error": err or "resolve failed"}
+        if not writable:
+            return {"ok": False, "error": "read-only"}
+        if not parent.is_dir():
+            return {"ok": False, "error": "not a directory"}
+        dest = parent / name
+        try:
+            dest.mkdir(parents=False, exist_ok=False)
+        except FileExistsError:
+            return {"ok": False, "error": "already exists"}
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        return self.list_fs(session_id, root_path, rel)
+
+    def rename_fs(
+        self, session_id: str, root_path: str, rel: str, new_name: str
+    ) -> dict[str, Any]:
+        new_name = (new_name or "").strip().replace("\\", "/").split("/")[-1]
+        if not new_name or new_name in (".", ".."):
+            return {"ok": False, "error": "invalid name"}
+        root, target, writable, err = self._resolve_fs(session_id, root_path, rel)
+        if err or root is None or target is None:
+            return {"ok": False, "error": err or "resolve failed"}
+        if not writable:
+            return {"ok": False, "error": "read-only"}
+        if target == root:
+            return {"ok": False, "error": "cannot rename root"}
+        if not target.exists():
+            return {"ok": False, "error": "not found"}
+        dest = target.parent / new_name
+        try:
+            dest.relative_to(root)
+        except ValueError:
+            from ..roots import PATH_OUT_OF_ROOTS
+
+            return {"ok": False, "error": PATH_OUT_OF_ROOTS}
+        try:
+            target.rename(dest)
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        parent_rel = str(dest.parent.relative_to(root)).replace("\\", "/")
+        if parent_rel == ".":
+            parent_rel = ""
+        return self.list_fs(session_id, root_path, parent_rel)
+
+    def delete_fs(
+        self, session_id: str, root_path: str, rel: str
+    ) -> dict[str, Any]:
+        root, target, writable, err = self._resolve_fs(session_id, root_path, rel)
+        if err or root is None or target is None:
+            return {"ok": False, "error": err or "resolve failed"}
+        if not writable:
+            return {"ok": False, "error": "read-only"}
+        if target == root:
+            return {"ok": False, "error": "cannot delete root"}
+        if not target.exists():
+            return {"ok": False, "error": "not found"}
+        try:
+            if target.is_dir():
+                shutil.rmtree(target)
+            else:
+                target.unlink()
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        parent_rel = str(target.parent.relative_to(root)).replace("\\", "/")
+        if parent_rel == ".":
+            parent_rel = ""
+        return self.list_fs(session_id, root_path, parent_rel)
+
     def get_roots(self, session_id: str) -> list[dict[str, Any]]:
         """The directories this session can touch: primary scratch first, then added folders.
         Reads the live engine when one is running; otherwise reconstructs from persisted state.
@@ -3671,6 +4015,189 @@ class SessionManager:
         record = self.session_store.load(session_id)
         return record.messages if record else []
 
+    # -- timeline rewind (perfect checkpoint) -----------------------------------
+    _FILE_MUTATION_TOOLS = frozenset(
+        {"write_file", "apply_patch", "apply_unified_diff", "replace_in_file"}
+    )
+
+    def _session_workspace(self, session_id: str) -> Optional[str]:
+        engine = self._engines.get(session_id)
+        if engine is not None:
+            executor = getattr(engine, "executor", None)
+            if executor is not None and getattr(executor, "cwd", None):
+                return os.path.realpath(str(executor.cwd))
+        record = self.session_store.load(session_id)
+        return record.workspace if record else None
+
+    def _session_agent(self, session_id: str) -> str:
+        engine = self._engines.get(session_id)
+        if engine is not None:
+            return str(getattr(engine, "agent_name", None) or "code")
+        record = self.session_store.load(session_id)
+        return (record.agent if record else None) or "code"
+
+    def checkpoint_mode(self, session_id: str) -> Optional[str]:
+        """`tree` for Cowork scratch (P1), `journal` for code/extra roots (P2), else None."""
+        ws = self._session_workspace(session_id)
+        if not ws:
+            return None
+        if is_scratch_workspace(ws, self.scratch_base()):
+            return "tree"
+        agent = self._session_agent(session_id)
+        try:
+            ag = get_agent(agent)
+        except Exception:
+            return None
+        # Code-family and knowledge sessions with a real project folder use journal mode.
+        if ag.family in ("code", "knowledge"):
+            return "journal"
+        return None
+
+    def list_tips(self, session_id: str) -> dict[str, Any]:
+        tips = self.checkpoints.list_tips(session_id)
+        mode = self.checkpoint_mode(session_id)
+        return {
+            "tips": [t.as_dict() for t in tips],
+            "mode": mode,
+            "rewind_supported": mode is not None,
+        }
+
+    def maybe_create_turn_tip(self, session_id: str, engine: TurnEngine) -> Optional[dict[str, Any]]:
+        """Snapshot workspace at turn_start. Failures are logged; turn continues."""
+        mode = self.checkpoint_mode(session_id)
+        if mode is None:
+            return None
+        ws = self._session_workspace(session_id)
+        if not ws:
+            return None
+        # Anchor on the just-appended user message (last message).
+        messages = list(getattr(engine, "messages", None) or [])
+        if not messages:
+            return None
+        idx = len(messages) - 1
+        last = messages[idx]
+        if last.get("role") not in ("user",):
+            # Retry / resume paths may not append a user message — skip tip.
+            return None
+        try:
+            tip = self.checkpoints.create_tip(
+                session_id,
+                work_tree=ws,
+                message_index=idx,
+                mode=mode,
+            )
+            return tip.as_dict()
+        except CheckpointError as exc:
+            logging.getLogger(__name__).warning(
+                "checkpoint tip failed session=%s: %s", session_id, exc
+            )
+            return {"error": str(exc)}
+
+    def note_tool_mutation(
+        self, session_id: str, tool_name: str, arguments: Optional[dict[str, Any]]
+    ) -> None:
+        """P2: record paths touched by file-mutating tools for journal checkpoints."""
+        if tool_name not in self._FILE_MUTATION_TOOLS:
+            return
+        if self.checkpoint_mode(session_id) != "journal":
+            return
+        ws = self._session_workspace(session_id)
+        if not ws or not isinstance(arguments, dict):
+            return
+        path = arguments.get("path") or arguments.get("file") or arguments.get("file_path")
+        if not path:
+            return
+        target = Path(ws) / str(path)
+        self.checkpoints.note_mutation(session_id, target, root=ws)
+        # Knowledge extra roots: also note if path resolves under an added writable root.
+        engine = self._engines.get(session_id)
+        for root in (getattr(engine, "roots", None) or [])[1:]:
+            if not getattr(root, "writable", False):
+                continue
+            root_path = Path(str(root.path)).resolve()
+            try:
+                abs_t = target.resolve()
+                abs_t.relative_to(root_path)
+            except (OSError, ValueError):
+                continue
+            self.checkpoints.note_mutation(session_id, abs_t, root=root_path)
+
+    def rewind(self, session_id: str, keep_through: int) -> dict[str, Any]:
+        """Restore workspace tip + truncate messages through `keep_through` (inclusive)."""
+        if session_id.startswith("__"):
+            return {"ok": False, "error": "internal sessions cannot be rewound"}
+        if self.is_running(session_id):
+            return {"ok": False, "error": "session is running; wait or interrupt first", "code": 409}
+        pending = self.inbox.pending(session_id)
+        if pending:
+            return {
+                "ok": False,
+                "error": "session has pending inbox items; resolve them first",
+                "code": 409,
+            }
+        mode = self.checkpoint_mode(session_id)
+        if mode is None:
+            return {"ok": False, "error": "rewind is not supported for this session", "code": 400}
+        ws = self._session_workspace(session_id)
+        if not ws:
+            return {"ok": False, "error": "session has no workspace", "code": 400}
+        if mode == "tree" and not is_scratch_workspace(ws, self.scratch_base()):
+            return {"ok": False, "error": "scratch path safety check failed", "code": 400}
+
+        engine = self._engines.get(session_id)
+        if engine is None:
+            # Cold session: load into a temporary message list from store, restore disk,
+            # rewrite store, leave engine uncached (next get_engine reloads).
+            record = self.session_store.load(session_id)
+            if record is None:
+                return {"ok": False, "error": "session not found", "code": 404}
+            messages = list(record.messages)
+        else:
+            messages = list(engine.messages)
+
+        if not isinstance(keep_through, int) or keep_through < 0 or keep_through >= len(messages):
+            return {"ok": False, "error": "keep_through out of range", "code": 400}
+        anchor = messages[keep_through]
+        if anchor.get("role") != "user":
+            return {
+                "ok": False,
+                "error": "keep_through must point at a user message",
+                "code": 400,
+            }
+
+        try:
+            tip = self.checkpoints.restore_tip(
+                session_id, work_tree=ws, message_index=keep_through
+            )
+        except CheckpointError as exc:
+            return {"ok": False, "error": str(exc), "code": 409}
+
+        new_messages = messages[: keep_through + 1]
+        if engine is not None:
+            engine.messages = new_messages
+            state = getattr(engine, "compaction_state", None)
+            if state is not None and getattr(state, "boundary_index", 0) >= len(new_messages):
+                engine.compaction_state = None
+            self.save(session_id, engine)
+        else:
+            record = self.session_store.load(session_id)
+            assert record is not None
+            record.messages = new_messages
+            compaction = dict(record.compaction or {})
+            if compaction.get("boundary_index", 0) >= len(new_messages):
+                compaction = {}
+            record.compaction = compaction
+            self.session_store.save(record)
+
+        return {
+            "ok": True,
+            "message_count": len(new_messages),
+            "keep_through": keep_through,
+            "tip_id": tip.id,
+            "restored_files": True,
+            "mode": mode,
+        }
+
     def rename_session(self, session_id: str, title: str) -> dict[str, Any]:
         if session_id.startswith("__"):
             return {"ok": False, "error": "internal sessions cannot be renamed"}
@@ -3732,6 +4259,8 @@ class SessionManager:
                     shutil.rmtree(resolved)
             except OSError:
                 pass  # a stale/foreign path must not fail the delete
+        if ok:
+            self.checkpoints.delete_session(session_id)
         return {"ok": ok, "session_id": session_id}
 
     # -- provider proxy ---------------------------------------------------------
@@ -3797,8 +4326,11 @@ class SessionManager:
     @staticmethod
     def _open_in_file_manager(folder: Path) -> dict[str, Any]:
         """Open a local directory in the OS file manager. Cross-platform: macOS `open`,
-        Windows `startfile`, Linux `xdg-open` — same rationale as reveal_artifact."""
-        import os
+        Windows `explorer`, Linux `xdg-open` — same rationale as reveal_artifact.
+
+        On Windows prefer `explorer <path>` over `os.startfile`: under the Tauri sidecar
+        startfile can return without surfacing Explorer, which looked like a no-op in the UI.
+        """
         import subprocess
         import sys
 
@@ -3810,7 +4342,12 @@ class SessionManager:
                     stderr=subprocess.DEVNULL,
                 )
             elif sys.platform == "win32":
-                os.startfile(str(folder))  # type: ignore[attr-defined]
+                # explorer.exe is the reliable way to open a folder from a background process.
+                subprocess.Popen(
+                    ["explorer", str(folder)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
             else:
                 subprocess.Popen(
                     ["xdg-open", str(folder)],
@@ -3832,6 +4369,94 @@ class SessionManager:
         if not folder.is_dir():
             folder = folder.parent
         return self._open_in_file_manager(folder)
+
+    def _bound_project_path(self, session_id: str) -> Optional[Path]:
+        """Directory bound to the task as its authorized project root.
+
+        Code/Ops: the workspace chosen at the folder gate. Cowork scratch sessions:
+        prefer the first added (authorized) folder if any, else the primary scratch.
+        """
+        record = self.session_store.load(session_id)
+        if record is None:
+            return None
+        ws = (record.workspace or "").strip()
+        extras = list(record.extra_roots or [])
+        if ws and is_scratch_workspace(ws, self.scratch_base()):
+            for root in extras:
+                raw = str((root or {}).get("path") or "").strip()
+                if not raw:
+                    continue
+                p = Path(raw).expanduser()
+                if p.exists():
+                    return p.resolve() if p.is_dir() else p.parent.resolve()
+        if ws:
+            p = Path(ws).expanduser()
+            if p.exists():
+                return p.resolve() if p.is_dir() else p.parent.resolve()
+            return p  # may not exist yet — caller reports the error
+        for root in extras:
+            raw = str((root or {}).get("path") or "").strip()
+            if not raw:
+                continue
+            p = Path(raw).expanduser()
+            if p.exists():
+                return p.resolve() if p.is_dir() else p.parent.resolve()
+        return None
+
+    def reveal_session(self, session_id: str, target: str = "project") -> dict[str, Any]:
+        """Open a session-related folder in the OS file manager.
+
+        `project` — authorized/bound project directory for the task.
+        `conversation` — where the dialogue log (jsonl) lives under the Hugo state dir.
+        """
+        kind = (target or "project").strip().lower()
+        if kind in ("project", "workspace", "bound"):
+            folder = self._bound_project_path(session_id)
+            if folder is None:
+                return {"ok": False, "error": "no bound project directory"}
+            if not folder.exists():
+                return {"ok": False, "error": "folder does not exist"}
+            return self._open_in_file_manager(folder if folder.is_dir() else folder.parent)
+
+        if kind in ("conversation", "dialogue", "messages"):
+            path = self.session_store.conversation_path(session_id)
+            # Ensure the conversations directory exists even before the first message write.
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                return self._reveal_path(path)
+            return self._open_in_file_manager(path.parent)
+
+        return {"ok": False, "error": f"unknown reveal target: {target}"}
+
+    def _reveal_path(self, target: Path) -> dict[str, Any]:
+        """Reveal a file (select it) or open its parent folder in the OS file manager."""
+        import subprocess
+        import sys
+
+        try:
+            if sys.platform == "darwin":
+                subprocess.Popen(
+                    ["open", "-R", str(target)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            elif sys.platform == "win32":
+                # Quote the path so spaces / Unicode don't break /select parsing.
+                subprocess.Popen(
+                    f'explorer /select,"{target}"',
+                    shell=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            else:
+                subprocess.Popen(
+                    ["xdg-open", str(target.parent if target.is_file() else target)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True}
 
     def reveal_skill(
         self, name: str, workspace: Optional[str] = None

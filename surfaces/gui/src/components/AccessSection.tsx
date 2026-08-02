@@ -31,6 +31,7 @@ import { indexConnectors, labelFor, visualFor, type ConnectorMap } from "../conn
 import { baseName } from "../paths";
 import { useRoots } from "../useRoots";
 import { AddFolderForm } from "./AddFolderForm";
+import { FileBrowser } from "./FileBrowser";
 import { Icon } from "./Icon";
 import { ConnectSetup } from "./ManageTabs";
 import { RootRow } from "./RootRow";
@@ -56,6 +57,8 @@ export function AccessSection({
   branch,
   scratchPrimary,
   openKey = 0,
+  browseFilesKey = 0,
+  browseRootPath,
   onOpenIntegrations,
 }: {
   sessionId: string;
@@ -67,9 +70,13 @@ export function AccessSection({
   scratchPrimary?: boolean;
   // Bumped by deep links ("Configure ›", onboarding's Start-working) → expand + scroll here.
   openKey?: number;
+  /** Bumped with browseRootPath to open the in-app file browser on a root. */
+  browseFilesKey?: number;
+  browseRootPath?: string | null;
   onOpenIntegrations?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [browseRoot, setBrowseRoot] = useState<string | null>(null);
   const [conns, setConns] = useState<SessionConnections | null>(null);
   const [byName, setByName] = useState<ConnectorMap>({});
   const { roots, busy: rootsBusy, error: rootsError, addRoot, toggleAccess, removeRoot } =
@@ -107,6 +114,18 @@ export function AccessSection({
     setOpen(true);
     setTimeout(() => rootEl.current?.scrollIntoView({ block: "nearest" }), 30);
   }, [openKey]);
+
+  // Sidebar / project menu: open Access + in-app file browser on a root.
+  // Start at 0 (not browseFilesKey) so a remount after session switch still applies.
+  const seenBrowse = useRef(0);
+  useEffect(() => {
+    if (!browseFilesKey || browseFilesKey === seenBrowse.current) return;
+    seenBrowse.current = browseFilesKey;
+    if (!browseRootPath) return;
+    setOpen(true);
+    setBrowseRoot(browseRootPath);
+    setTimeout(() => rootEl.current?.scrollIntoView({ block: "nearest" }), 30);
+  }, [browseFilesKey, browseRootPath]);
 
   // Child views (connect-in-context / channels drill-down) replace the section body inline.
   const [channelsFor, setChannelsFor] = useState<string | null>(null);
@@ -434,9 +453,20 @@ export function AccessSection({
                       branch={r.primary ? branch : undefined}
                       onToggle={toggleAccess}
                       onRemove={removeRoot}
+                      browsing={browseRoot === r.path}
+                      onBrowse={(path) =>
+                        setBrowseRoot((cur) => (cur === path ? null : path))
+                      }
                     />
                   ))}
                 </div>
+                {browseRoot && (
+                  <FileBrowser
+                    sessionId={sessionId}
+                    rootPath={browseRoot}
+                    onClose={() => setBrowseRoot(null)}
+                  />
+                )}
                 {addingFolder ? (
                   <div className="mt-1.5">
                     <AddFolderForm

@@ -56,6 +56,8 @@ interface Props {
   branch?: string | null;
   scratchPrimary?: boolean;
   openAccessKey?: number;
+  browseFilesKey?: number;
+  browseRootPath?: string | null;
   onOpenIntegrations?: () => void;
 }
 
@@ -74,6 +76,8 @@ export function RightRail({
   branch,
   scratchPrimary,
   openAccessKey = 0,
+  browseFilesKey = 0,
+  browseRootPath = null,
   onOpenIntegrations,
 }: Props) {
   const [open, setOpen] = useState<Record<Panel, boolean>>({
@@ -218,6 +222,8 @@ export function RightRail({
             branch={branch}
             scratchPrimary={scratchPrimary}
             openKey={openAccessKey}
+            browseFilesKey={browseFilesKey}
+            browseRootPath={browseRootPath}
             onOpenIntegrations={onOpenIntegrations}
           />
         </>

@@ -1,20 +1,18 @@
 import { useEffect, useState } from "react";
-import { getConnectors, getSessionConnections } from "../api";
+import { getConnectors, getSessionConnections, setWorkspaceLabel } from "../api";
 import type { Attachment } from "../types";
 import { ConnectorIcon } from "../connectors/ConnectorIcon";
 import { indexConnectors, visualFor, type ConnectorMap } from "../connectors/visuals";
+import { baseName } from "../paths";
 import { useRoots } from "../useRoots";
-import { AddFolderForm } from "./AddFolderForm";
+import { ProjectFolderForm } from "./ProjectFolderForm";
 
-// Empty-state for a fresh Cowork session (§27): a greeting, exactly three concrete template
-// tasks, and the composer — nothing else. Each task carries its own setup: no icon tiles (the
-// title is the row), connector dots on the sub-line (brand color = connected and enabled for
-// this session, grayscale = not — §23's vocabulary), and sub-line copy that is always the task's
-// OUTCOME, never connection state. Sources ready → "开始 →" on hover, click prefills the
-// composer. Not ready → "配置 ›" always visible (for a gated row the setup action IS the
-// row's meaning), opening the §23 Session settings drawer — no second setup surface here.
+// Empty-state for a fresh Cowork session (§27): a greeting, concrete template tasks, and the
+// composer. The first card opens/creates a project directory (read-write) and names the project
+// after the folder.
 
-const FOLDER_PROMPT = "分析此文件夹中的文件，并总结关键要点。";
+const PROJECT_PROMPT = (name: string, path: string) =>
+  `已打开项目「${name}」（${path}）。请先熟悉目录结构，再按我的需求开展工作。`;
 const HUBSPOT_PROMPT =
   "根据我最近的 HubSpot 线索生成报告：来源、阶段，以及需要跟进的对象。";
 const GH_SLACK_PROMPT =
@@ -24,16 +22,19 @@ export function SessionIntro({
   sessionId,
   onOpenSessionSettings,
   onPrefill,
+  onProjectNamed,
 }: {
   sessionId: string;
   // Opens the §23 Session settings drawer (sources section) — the gated rows' Configure target.
   onOpenSessionSettings: () => void;
   onPrefill: (text: string, attachments?: Attachment[]) => void;
+  /** Notify the app so sidebar project labels refresh (path → folder name). */
+  onProjectNamed?: (path: string, name: string) => void;
 }) {
   const { roots, busy, error, addRoot } = useRoots(sessionId);
   const [live, setLive] = useState<Set<string>>(new Set());
   const [byName, setByName] = useState<ConnectorMap>({});
-  const [addingFolder, setAddingFolder] = useState(false);
+  const [formError, setFormError] = useState("");
 
   useEffect(() => {
     // Live = what this session can touch right now (connected AND not muted here) — the same
@@ -47,6 +48,7 @@ export function SessionIntro({
   }, [sessionId]);
 
   const shared = roots.filter((r) => !r.primary);
+  const primary = roots.find((r) => r.primary)?.path || "";
   const hubspotReady = live.has("hubspot");
   const ghSlackReady = live.has("github") && live.has("slack");
 
@@ -56,10 +58,28 @@ export function SessionIntro({
     </span>
   );
 
-  const pickFolder = () => {
-    // A shared folder already exists → straight to the prompt; otherwise share one first.
-    if (shared.length > 0) onPrefill(FOLDER_PROMPT);
-    else setAddingFolder((v) => !v);
+  const bindProject = async (path: string): Promise<boolean> => {
+    setFormError("");
+    // Default read/write — no checkbox; this is the project workspace, not a guest share.
+    const ok = await addRoot(path, true);
+    if (!ok) {
+      setFormError("无法授权访问该目录");
+      return false;
+    }
+    const name = baseName(path) || path;
+    // Label the project path and the session scratch so the sidebar shows the folder name.
+    await setWorkspaceLabel(path, name).catch(() => {});
+    if (primary) await setWorkspaceLabel(primary, name).catch(() => {});
+    onProjectNamed?.(path, name);
+    if (primary) onProjectNamed?.(primary, name);
+    onPrefill(PROJECT_PROMPT(name, path));
+    return true;
+  };
+
+  const useBoundProject = () => {
+    if (shared.length === 0) return;
+    const p = shared[0].path;
+    onPrefill(PROJECT_PROMPT(baseName(p), p));
   };
 
   return (
@@ -72,28 +92,30 @@ export function SessionIntro({
       </p>
 
       <div className="intro-tasks">
-        <button className="task-card" data-testid="intro-task-folder" onClick={pickFolder}>
+        {/* Folder browser stays open — no click-to-expand. */}
+        <div className="task-card task-card-static" data-testid="intro-task-folder">
           <span className="task-card-body">
-            <span className="task-card-title">分析某个目录中的文件</span>
-            <span className="task-card-sub">我会阅读它们并总结关键要点</span>
+            <span className="task-card-title">打开或创建项目目录</span>
+            <span className="task-card-sub">
+              任选磁盘位置；不存在则创建。默认可读可写，项目名即文件夹名
+            </span>
           </span>
-          <span className="task-card-act">选择文件夹 →</span>
-        </button>
-        {addingFolder && (
-          <div className="intro-addfolder">
-            <AddFolderForm
-              startOpen
-              busy={busy}
-              onAdd={async (path, writable) => {
-                const ok = await addRoot(path, writable);
-                if (ok !== false) onPrefill(FOLDER_PROMPT);
-                return ok;
-              }}
-              onDismiss={() => setAddingFolder(false)}
-            />
-            {error && <div className="roots-err">{error}</div>}
-          </div>
-        )}
+          {shared.length > 0 ? (
+            <button
+              type="button"
+              className="task-card-act"
+              onClick={useBoundProject}
+            >
+              使用已绑定 →
+            </button>
+          ) : (
+            <span className="task-card-act">浏览文件夹</span>
+          )}
+        </div>
+        <div className="intro-addfolder">
+          <ProjectFolderForm busy={busy} onReady={bindProject} />
+          {(formError || error) && <div className="roots-err">{formError || error}</div>}
+        </div>
 
         <button
           className={"task-card" + (hubspotReady ? "" : " gated")}

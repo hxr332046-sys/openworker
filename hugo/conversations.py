@@ -99,6 +99,8 @@ class ConversationStore:
             "ALTER TABLE sessions ADD COLUMN renamed INTEGER DEFAULT 0",
             "ALTER TABLE sessions ADD COLUMN grants TEXT",
             "ALTER TABLE sessions ADD COLUMN compaction TEXT",
+            # Display-only project nickname (does NOT rename the on-disk folder).
+            "ALTER TABLE workspaces ADD COLUMN label TEXT",
         ):
             try:
                 self._conn.execute(ddl)
@@ -108,6 +110,10 @@ class ConversationStore:
         self._backfill_counts()
 
     # -- file helpers -----------------------------------------------------------
+    def conversation_path(self, sid: str) -> Path:
+        """On-disk path of this session's append-only message log (may not exist yet)."""
+        return self._file(sid)
+
     def _file(self, sid: str) -> Path:
         return self.conv_dir / f"{sid}.jsonl"
 
@@ -306,6 +312,33 @@ class ConversationStore:
             )
             self._conn.commit()
 
+    def set_workspace_label(self, path: str, label: Optional[str]) -> None:
+        """Set or clear a display-only nickname for a workspace path (folder is untouched)."""
+        raw = (path or "").strip()
+        if not raw:
+            return
+        real = os.path.realpath(raw)
+        nick = (label or "").strip() or None
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO workspaces (path, last_used, label) VALUES (?, CURRENT_TIMESTAMP, ?) "
+                "ON CONFLICT(path) DO UPDATE SET label = excluded.label",
+                (real, nick),
+            )
+            self._conn.commit()
+
+    def workspace_labels(self) -> dict[str, str]:
+        """path → display nickname for workspaces that have one."""
+        with self._lock:
+            try:
+                rows = self._conn.execute(
+                    "SELECT path, label FROM workspaces "
+                    "WHERE label IS NOT NULL AND TRIM(label) != ''"
+                ).fetchall()
+            except sqlite3.OperationalError:
+                return {}
+        return {str(r["path"]): str(r["label"]) for r in rows}
+
     def recent_workspaces(self, limit: int = 20) -> list[str]:
         with self._lock:
             rows = self._conn.execute(
@@ -324,18 +357,33 @@ class ConversationStore:
                         "UPDATE sessions SET workspace = ? WHERE workspace = ?",
                         (real, ws),
                     )
-            latest: dict[str, str] = {}
-            for path, last in self._conn.execute(
-                "SELECT path, last_used FROM workspaces"
-            ).fetchall():
+            # path → (last_used, label); keep the newest last_used and any non-empty label.
+            latest: dict[str, tuple[Optional[str], Optional[str]]] = {}
+            try:
+                rows = self._conn.execute(
+                    "SELECT path, last_used, label FROM workspaces"
+                ).fetchall()
+            except sqlite3.OperationalError:
+                rows = [
+                    {"path": p, "last_used": last, "label": None}
+                    for p, last in self._conn.execute(
+                        "SELECT path, last_used FROM workspaces"
+                    ).fetchall()
+                ]
+            for row in rows:
+                path, last, label = row["path"], row["last_used"], row["label"]
                 real = os.path.realpath(path)
-                if real not in latest or (last or "") > latest[real]:
-                    latest[real] = last
+                prev = latest.get(real)
+                if prev is None or (last or "") > (prev[0] or ""):
+                    keep_label = (label or None) or (prev[1] if prev else None)
+                    latest[real] = (last, keep_label if keep_label else None)
+                elif label and not (prev[1] if prev else None):
+                    latest[real] = (prev[0], label)
             self._conn.execute("DELETE FROM workspaces")
-            for path, last in latest.items():
+            for path, (last, label) in latest.items():
                 self._conn.execute(
-                    "INSERT OR REPLACE INTO workspaces (path, last_used) VALUES (?, ?)",
-                    (path, last),
+                    "INSERT OR REPLACE INTO workspaces (path, last_used, label) VALUES (?, ?, ?)",
+                    (path, last, label),
                 )
             self._conn.commit()
 

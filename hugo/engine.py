@@ -872,6 +872,7 @@ class TurnEngine:
             {
                 "name": tool_call.name,
                 "status": status,
+                "arguments": tool_call.arguments or {},
                 "result_preview": _preview(result),
                 **({"display": display} if display else {}),
                 **({"standing_rule": rule} if rule else {}),

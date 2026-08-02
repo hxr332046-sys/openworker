@@ -6,7 +6,10 @@ import {
   getHealth,
   getRecentWorkspaces,
   getSessionMessages,
+  getSessionTips,
   getSessions,
+  getSessionsWithLabels,
+  setWorkspaceLabel,
   announceAutomationsChanged,
   connectEvents,
   getSettings,
@@ -17,6 +20,7 @@ import {
   resolveInboxItem,
   deleteSession,
   renameSession,
+  rewindSession,
   runAutomation,
   setSessionFlags,
   setUnattended,
@@ -173,6 +177,9 @@ export function App() {
   // Per-session token usage (OPE-42): rebuilt from the transcript on session load,
   // accumulated live from assistant_message events, reset with the transcript.
   const [usage, setUsage] = useState<SessionUsage>(emptyUsage());
+  // Perfect timeline rewind: server tips mode for this session (tree=scratch, journal=code).
+  const [rewindSupported, setRewindSupported] = useState(false);
+  const [rewindMode, setRewindMode] = useState<"tree" | "journal" | null>(null);
   const [surfaces, setSurfaces] = useState<SurfaceVisibility>({ cowork: true, chat: false, code: false });
   const [mode, setMode] = useState("interactive");
   const [connected, setConnected] = useState(false);
@@ -200,7 +207,24 @@ export function App() {
   };
   const [todo, setTodo] = useState<TodoItem[]>([]);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
+  // Display-only project nicknames (path → label). Renaming never moves folders or session data.
+  // Seeded from localStorage so names survive when the sidecar is older (no /workspaces/label).
+  const [workspaceLabels, setWorkspaceLabels] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("hugo:workspace-labels") || "{}") || {};
+    } catch {
+      return {};
+    }
+  });
   const [projects, setProjects] = useState<RecentWorkspace[]>([]);
+  const persistWorkspaceLabels = (labels: Record<string, string>) => {
+    setWorkspaceLabels(labels);
+    try {
+      localStorage.setItem("hugo:workspace-labels", JSON.stringify(labels));
+    } catch {
+      /* ignore quota */
+    }
+  };
   const [sessionId, setSessionId] = useState<string>(newId());
   // Automation-run context (§ owner ask 2026-07-04): which task an open __run__ session belongs
   // to, driving the banner + "返回运行记录". Best-effort — a run session without context still
@@ -299,6 +323,8 @@ export function App() {
   // §32 deep link into the rail's Access section (the former Session-settings drawer): bumping
   // the key expands the section and scrolls it into view. Callers also un-hide the rail.
   const [accessKey, setAccessKey] = useState(0);
+  const [browseFilesKey, setBrowseFilesKey] = useState(0);
+  const [browseRootPath, setBrowseRootPath] = useState<string | null>(null);
   const openAccess = () => {
     setRailHidden(false);
     setAccessKey((k) => k + 1);
@@ -403,7 +429,22 @@ export function App() {
 
   // Fetch ALL sessions + known projects so the sidebar can group them.
   const refreshSessions = useCallback(() => {
-    getSessions().then(setSessions).catch(() => setSessions([]));
+    getSessionsWithLabels()
+      .then(({ sessions: list, workspaceLabels: labels }) => {
+        setSessions(list);
+        // Local nicknames win over server (covers older sidecars with no label API).
+        let local: Record<string, string> = {};
+        try {
+          local = JSON.parse(localStorage.getItem("hugo:workspace-labels") || "{}") || {};
+        } catch {
+          local = {};
+        }
+        setWorkspaceLabels({ ...labels, ...local });
+      })
+      .catch(() => {
+        setSessions([]);
+        // Keep local nicknames when the sessions fetch fails.
+      });
     getRecentWorkspaces().then(setProjects).catch(() => setProjects([]));
   }, []);
 
@@ -424,7 +465,9 @@ export function App() {
   const resumeLastOrGate = async () => {
     let loadedSessions: SessionInfo[] = [];
     try {
-      loadedSessions = (await getSessions()).filter((s) => s.session_id && !s.session_id.startsWith("__"));
+      const bundle = await getSessionsWithLabels();
+      setWorkspaceLabels(bundle.workspaceLabels);
+      loadedSessions = bundle.sessions.filter((s) => s.session_id && !s.session_id.startsWith("__"));
       setSessions(loadedSessions);
       const sess = loadedSessions;
       const ts = (s: SessionInfo) => Date.parse(s.updated_at || "") || Number(s.updated_at) || 0;
@@ -779,6 +822,42 @@ export function App() {
             { kind: "notice", tone: "warn", text: d.error || "该消息已被拒绝。" },
           ]);
           break;
+        case "checkpoint_tip": {
+          // Stamp canonical messageIndex onto the latest user bubble once the tip exists.
+          const idx = typeof d.message_index === "number" ? d.message_index : null;
+          if (idx !== null) {
+            setItems((p) => {
+              const next = [...p];
+              for (let i = next.length - 1; i >= 0; i--) {
+                if (next[i].kind === "user" || next[i].kind === "connector") {
+                  next[i] = { ...next[i], messageIndex: idx } as Item;
+                  break;
+                }
+              }
+              return next;
+            });
+            setRewindSupported(true);
+          }
+          break;
+        }
+        case "history_rewound":
+          setRunning(false);
+          setStreaming("");
+          setReasoningStream("");
+          getSessionMessages(sessionId)
+            .then((messages) => {
+              setItems(itemsFromMessages(messages));
+              setUsage(usageFromMessages(messages));
+            })
+            .catch(() => {});
+          setBrowserRefreshKey((k) => k + 1);
+          getSessionTips(sessionId)
+            .then((t) => {
+              setRewindSupported(!!t.rewind_supported);
+              setRewindMode(t.mode === "tree" || t.mode === "journal" ? t.mode : null);
+            })
+            .catch(() => {});
+          break;
         case "turn_done":
           setRunning(false);
           stampTurnUsageOnLastAssistant(turnUsageAccRef.current);
@@ -944,6 +1023,48 @@ export function App() {
     setRunning(true);
     sessionRef.current?.retry();
   };
+  const refreshRewindSupport = useCallback((sid: string) => {
+    getSessionTips(sid)
+      .then((t) => {
+        setRewindSupported(!!t.rewind_supported);
+        setRewindMode(t.mode === "tree" || t.mode === "journal" ? t.mode : null);
+      })
+      .catch(() => {
+        setRewindSupported(false);
+        setRewindMode(null);
+      });
+  }, []);
+  const reloadTranscript = useCallback(async (sid: string) => {
+    try {
+      const messages = await getSessionMessages(sid);
+      setItems(itemsFromMessages(messages));
+      setUsage(usageFromMessages(messages));
+    } catch {
+      /* keep current */
+    }
+    setBrowserRefreshKey((k) => k + 1);
+    refreshRewindSupport(sid);
+  }, [refreshRewindSupport]);
+  const rewindTo = (messageIndex: number) => {
+    if (running) return;
+    const journalNote =
+      rewindMode === "journal"
+        ? "\n\n将还原本会话中 Agent 改过的文件（可能覆盖你之后的手工修改）；未跟踪的文件不会整盘清除。"
+        : "\n\n将恢复工作区文件并删除此点之后产生的生成物。";
+    const ok = window.confirm(
+      "回滚到此处？\n\n将删除此点之后的全部对话。" +
+        journalNote +
+        "\n\n已发送的 Slack/邮件等外部操作无法撤回。",
+    );
+    if (!ok) return;
+    rewindSession(sessionId, messageIndex).then((res) => {
+      if (!res.ok) {
+        window.alert(res.error || "回滚失败");
+        return;
+      }
+      void reloadTranscript(sessionId);
+    });
+  };
   const changeMode = (m: string) => {
     setMode(m);
     sessionRef.current?.setMode(m);
@@ -962,6 +1083,8 @@ export function App() {
     setStreaming("");
     setTodo([]);
     setRunning(false);
+    setRewindSupported(false);
+    setRewindMode(null);
     // "新建会话" under a browsed persona switches to it (expand≠switch: the header alone
     // doesn't switch; this explicit action does).
     if (target !== agent) {
@@ -977,6 +1100,23 @@ export function App() {
     // Knowledge family: a new conversation starts fresh (orphan) — clear the workspace so the
     // server provisions a NEW scratch dir for the new session id. Code keeps its repo.
     if (!gatesWorkspace(target)) setWorkspace(null);
+    setSessionId(newId());
+  };
+  // New task inside an existing project folder — keep the workspace, skip the folder gate.
+  const startNewSessionInWorkspace = (forAgent: string, ws: string) => {
+    setSurface("session");
+    setItems([]);
+    setUsage(emptyUsage());
+    setStreaming("");
+    setTodo([]);
+    setRunning(false);
+    setRewindSupported(false);
+    setRewindMode(null);
+    if (forAgent !== agent) setAgent(forAgent);
+    setWorkspace(ws);
+    setBranch(null);
+    setGateCreate(false);
+    setShowGate(false);
     setSessionId(newId());
   };
   // Inbox → session: the item carries its session's workspace/agent, so open it directly.
@@ -1020,6 +1160,7 @@ export function App() {
       setBranch(null);
     }
     setSessionId(id);
+    refreshRewindSupport(id);
     atBottomRef.current = true;
     setFollowing(true);
     try {
@@ -1032,6 +1173,30 @@ export function App() {
     }
     // History paint can lag setState — re-pin a few times so long threads open at the bottom.
     [0, 50, 150, 400].forEach((ms) => window.setTimeout(() => pinScrollBottom(), ms));
+  };
+  /** Open the in-app file browser on a project/session root (no OS Explorer). */
+  const openFileBrowser = (
+    rootPath: string,
+    opts?: { sessionId?: string; workspace?: string; agent?: string },
+  ) => {
+    const path = (rootPath || "").trim();
+    if (!path) return;
+    const go = () => {
+      setBrowseRootPath(path);
+      setBrowseFilesKey((k) => k + 1);
+      openAccess();
+    };
+    if (opts?.sessionId && opts.sessionId !== sessionId) {
+      void selectSession(
+        opts.sessionId,
+        opts.workspace || path,
+        opts.agent || agent,
+      ).then(() => {
+        window.setTimeout(go, 40);
+      });
+      return;
+    }
+    go();
   };
   const switchAgent = async (name: string) => {
     setSurface("session");
@@ -1128,6 +1293,41 @@ export function App() {
   const renameConversation = async (id: string, title: string) => {
     const res = await renameSession(id, title);
     if (res.ok) refreshSessions();
+  };
+  const renameProject = async (path: string, label: string) => {
+    const nick = label.trim();
+    // Persist locally first so rename works even when sidecar returns 404.
+    setWorkspaceLabels((prev) => {
+      const next = { ...prev };
+      if (nick) next[path] = nick;
+      else delete next[path];
+      try {
+        localStorage.setItem("hugo:workspace-labels", JSON.stringify(next));
+      } catch {
+        /* ignore quota */
+      }
+      return next;
+    });
+    const res = await setWorkspaceLabel(path, label);
+    if (!res.ok) {
+      // Older sidecar (404): localStorage already keeps the name — no error dialog.
+      return;
+    }
+    const merged = { ...(res.labels || {}) };
+    if (nick) {
+      merged[path] = nick;
+      if (res.path) merged[res.path] = nick;
+    } else {
+      delete merged[path];
+      if (res.path) delete merged[res.path];
+    }
+    // Keep any other local-only nicknames the server doesn't know about.
+    try {
+      const local = JSON.parse(localStorage.getItem("hugo:workspace-labels") || "{}") || {};
+      persistWorkspaceLabels({ ...local, ...merged });
+    } catch {
+      persistWorkspaceLabels(merged);
+    }
   };
   const togglePinned = async (id: string, pinned: boolean) => {
     await setSessionFlags(id, { pinned });
@@ -1350,20 +1550,20 @@ export function App() {
         workspace={workspace || ""}
         surfaces={surfaces}
         sessions={sessions}
+        workspaceLabels={workspaceLabels}
         projects={projects}
         activeSession={sessionId}
         onSwitchAgent={switchAgent}
         onNewSession={startNewSession}
+        onNewSessionInWorkspace={startNewSessionInWorkspace}
         onSelectSession={selectSession}
         onNewProject={newProject}
         onRenameSession={renameConversation}
+        onRenameProject={renameProject}
         onDeleteSession={deleteConversation}
         onArchiveSession={toggleArchived}
         onTogglePin={togglePinned}
-        onManageFiles={(id, ws, ag) => {
-          // Open the session, then land on the rail Access / files panel.
-          void selectSession(id, ws, ag).then(() => openAccess());
-        }}
+        onBrowseFiles={openFileBrowser}
         onManage={() => openSettings("appearance")}
         onOpenPersona={(id) => {
           openPersona(id, "session");
@@ -1564,6 +1764,9 @@ export function App() {
                       sessionId={sessionId}
                       onOpenSessionSettings={openAccess}
                       onPrefill={prefillComposer}
+                      onProjectNamed={(path, name) => {
+                        void renameProject(path, name);
+                      }}
                     />
                   ) : (
                     <div className="hero">
@@ -1592,6 +1795,9 @@ export function App() {
                       running={running}
                       onRetry={retry}
                       streamingText={streamMode(streaming, items, running) === "quiet" ? streaming : undefined}
+                      rewindSupported={rewindSupported}
+                      rewindMode={rewindMode}
+                      onRewind={rewindTo}
                     />
                     {running && reasoningStream && !streaming && (
                       <div className="transcript">
@@ -1717,6 +1923,8 @@ export function App() {
             branch={branch}
             scratchPrimary={agent === "cowork"}
             openAccessKey={accessKey}
+            browseFilesKey={browseFilesKey}
+            browseRootPath={browseRootPath}
             onOpenIntegrations={() => setSurface("integrations")}
           />
         </div>

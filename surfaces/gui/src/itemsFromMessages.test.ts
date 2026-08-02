@@ -42,9 +42,9 @@ describe("itemsFromMessages timestamps", () => {
     ] as any);
 
     expect(items).toEqual([
-      { kind: "user", text: "hi", ts: 1752969720 },
+      { kind: "user", text: "hi", ts: 1752969720, messageIndex: 0 },
       { kind: "assistant", text: "hello", ts: 1752969724 },
-      { kind: "user", text: "old message" },
+      { kind: "user", text: "old message", messageIndex: 2 },
     ]);
   });
 });
@@ -60,10 +60,10 @@ describe("itemsFromMessages notices", () => {
     ] as any);
 
     expect(items).toEqual([
-      { kind: "user", text: "hi" },
+      { kind: "user", text: "hi", messageIndex: 0 },
       { kind: "assistant", text: "partial ans" },
       { kind: "notice", tone: "warn", text: "已中断。" },
-      { kind: "user", text: "again" },
+      { kind: "user", text: "again", messageIndex: 3 },
       { kind: "notice", tone: "warn", text: "错误：model down", retriable: true },
     ]);
   });

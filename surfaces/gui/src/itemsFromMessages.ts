@@ -45,13 +45,15 @@ export function itemsFromMessages(messages: ConversationMessage[]): Item[] {
     lastAssistantIdx = -1;
   };
 
-  for (const m of messages || []) {
+  const raw = messages || [];
+  for (let mi = 0; mi < raw.length; mi++) {
+    const m = raw[mi];
     if (m.role === "user") {
       stampTurnUsage();
       // Connector message → structured card; the framed `content` stays for the model, but display
       // renders from the source sidecar.
       if (m.source?.connector) {
-        items.push({ kind: "connector", source: m.source });
+        items.push({ kind: "connector", source: m.source, messageIndex: mi });
         continue;
       }
       const user = userItemFromContent(m.content);
@@ -60,6 +62,7 @@ export function itemsFromMessages(messages: ConversationMessage[]): Item[] {
       if (typeof m._display === "string" && m._display) user.text = m._display;
       // `ts` (unix seconds) is the server's canonical-message stamp; older sessions have none.
       if (typeof m.ts === "number") user.ts = m.ts;
+      user.messageIndex = mi;
       if (user.text || user.attachments?.length) items.push(user);
     } else if (m.role === "assistant") {
       const u = parseTurnUsage(m.usage);

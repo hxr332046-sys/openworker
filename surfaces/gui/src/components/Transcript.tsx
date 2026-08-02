@@ -58,7 +58,7 @@ function BubbleMeta({ text, ts, align }: { text: string; ts?: number; align: "le
   return (
     <div
       className={
-        "mt-1.5 flex items-center gap-1.5 text-[10.5px] leading-none text-faint whitespace-nowrap select-none " +
+        "flex items-center gap-1.5 text-[10.5px] leading-none text-faint whitespace-nowrap select-none " +
         (align === "right" ? "justify-end" : "justify-start")
       }
     >
@@ -371,6 +371,10 @@ interface Props {
   // Re-run the failed turn (no new user message). Offered only on a retriable notice that
   // is the transcript tail of an idle session — anywhere else the error is history.
   onRetry?: () => void;
+  // Perfect timeline rewind (cowork scratch / journal). Disabled while a turn is running.
+  rewindSupported?: boolean;
+  rewindMode?: "tree" | "journal" | null;
+  onRewind?: (messageIndex: number) => void;
 }
 
 // The transcript index whose notice gets the Retry button: the tail error notice, looking
@@ -386,7 +390,15 @@ export function retryAnchor(items: Item[]): number {
   return -1;
 }
 
-export function Transcript({ items, running, streamingText, onRetry }: Props) {
+export function Transcript({
+  items,
+  running,
+  streamingText,
+  onRetry,
+  rewindSupported,
+  rewindMode,
+  onRewind,
+}: Props) {
   // §33 grouping: a turn = the maximal run of assistant/tool/resolved-approval items between
   // breakers (user, connector, notices, plan/dir requests…). Trailing assistant texts are the
   // ANSWER and render as bubbles after the group; interior assistant texts are narration and
@@ -443,7 +455,12 @@ export function Transcript({ items, running, streamingText, onRetry }: Props) {
         switch (item.kind) {
           case "connector":
             return <ConnectorMessageCard source={item.source} key={bi} />;
-          case "user":
+          case "user": {
+            const canRewind =
+              !!rewindSupported &&
+              !!onRewind &&
+              !running &&
+              typeof item.messageIndex === "number";
             return (
               <div className="group self-end max-w-[78%] flex flex-col items-end" key={bi}>
                 <div className="bubble-user px-3.5 py-2.5 rounded-[14px_14px_4px_14px] bg-solid text-onSolid text-[14.5px] leading-relaxed whitespace-pre-wrap">
@@ -460,9 +477,27 @@ export function Transcript({ items, running, streamingText, onRetry }: Props) {
                   )}
                   <ClampedUserText text={item.text} />
                 </div>
-                <BubbleMeta text={item.text} ts={item.ts} align="right" />
+                <div className="mt-1.5 flex items-center gap-2 justify-end flex-wrap">
+                  {canRewind && (
+                    <button
+                      type="button"
+                      className="text-[10.5px] text-faint hover:text-muted cursor-pointer"
+                      data-testid="rewind-to-here"
+                      title={
+                        rewindMode === "journal"
+                          ? "回滚对话，并还原本会话中 Agent 改过的文件"
+                          : "回滚对话与工作区生成物到此处"
+                      }
+                      onClick={() => onRewind!(item.messageIndex!)}
+                    >
+                      回滚到此处
+                    </button>
+                  )}
+                  <BubbleMeta text={item.text} ts={item.ts} align="right" />
+                </div>
               </div>
             );
+          }
           case "assistant":
             // Thinking-only item (stopped mid-reasoning): just the disclosure, no bubble.
             if (!item.text && item.reasoning)
@@ -485,7 +520,9 @@ export function Transcript({ items, running, streamingText, onRetry }: Props) {
                 {item.reasoning && <ThinkingBlock text={item.reasoning} />}
                 <Markdown text={item.text} />
                 {item.usage && <TurnUsageLine usage={item.usage} />}
-                <BubbleMeta text={item.text} ts={item.ts} align="left" />
+                <div className="mt-1.5">
+                  <BubbleMeta text={item.text} ts={item.ts} align="left" />
+                </div>
               </div>
             );
           case "dirreq":

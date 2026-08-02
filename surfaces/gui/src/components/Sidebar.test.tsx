@@ -45,13 +45,14 @@ const baseProps = {
   activeSession: "s-cowork-1",
   onSwitchAgent: vi.fn(),
   onNewSession: vi.fn(),
+  onNewSessionInWorkspace: vi.fn(),
   onSelectSession: vi.fn(),
   onNewProject: vi.fn(),
   onRenameSession: vi.fn(),
+  onRenameProject: vi.fn(),
   onDeleteSession: vi.fn(),
   onArchiveSession: vi.fn(),
   onTogglePin: vi.fn(),
-  onManageFiles: vi.fn(),
   onManage: vi.fn(),
   onOpenPersona: vi.fn(),
   onManagePersonas: vi.fn(),
@@ -112,11 +113,11 @@ describe("Chronological list row actions (⋮ menu)", () => {
   // The Recent list sorts by updated_at desc with store order breaking ties, so index 0 = s-ops-1.
   const openOpsMenu = () => fireEvent.click(screen.getAllByTestId("row-menu")[0]);
 
-  it("pin / reveal / files / rename / two-step delete all live behind the row's single kebab", async () => {
+  it("pin / reveal / conversation / rename / two-step delete all live behind the row's single kebab", async () => {
     const calls = stubFetch([
       { match: "/v1/personas", method: "GET", json: PERSONAS },
       { match: "/v1/settings", method: "GET", json: { nav_layout: "flat" } },
-      { match: "/v1/workspaces/reveal", method: "POST", json: { ok: true } },
+      { match: "/reveal", method: "POST", json: { ok: true } },
     ]);
     render(<Sidebar {...baseProps} />);
     await screen.findByText("incident watch"); // flat Recent list rendered
@@ -127,19 +128,28 @@ describe("Chronological list row actions (⋮ menu)", () => {
     fireEvent.click(screen.getByTestId("row-menu-pin"));
     expect(baseProps.onTogglePin).toHaveBeenCalledWith("s-ops-1", true);
 
-    // Open in OS file manager.
+    // Bound project directory: falls back to OS reveal when onBrowseFiles is absent.
     openOpsMenu();
+    expect(screen.getByTestId("row-menu-reveal").textContent).toContain("打开文件浏览");
     fireEvent.click(screen.getByTestId("row-menu-reveal"));
     await waitFor(() => {
-      const post = calls.find((c) => c.method === "POST" && c.url.includes("/v1/workspaces/reveal"));
+      const post = calls.find(
+        (c) => c.method === "POST" && c.url.includes("/v1/sessions/s-ops-1/reveal"),
+      );
       expect(post).toBeTruthy();
-      expect(post!.body).toMatchObject({ path: "/w" });
+      expect(post!.body).toMatchObject({ target: "project" });
     });
 
-    // In-app file management (rail Access panel).
+    // Dialogue-log directory in OS file manager.
     openOpsMenu();
-    fireEvent.click(screen.getByTestId("row-menu-files"));
-    expect(baseProps.onManageFiles).toHaveBeenCalledWith("s-ops-1", "/w", "ops");
+    expect(screen.getByTestId("row-menu-conversation").textContent).toContain("对话管理");
+    fireEvent.click(screen.getByTestId("row-menu-conversation"));
+    await waitFor(() => {
+      const posts = calls.filter(
+        (c) => c.method === "POST" && c.url.includes("/v1/sessions/s-ops-1/reveal"),
+      );
+      expect(posts.some((p) => p.body?.target === "conversation")).toBe(true);
+    });
 
     // Rename: menu item → inline input → Enter commits.
     openOpsMenu();
@@ -177,7 +187,23 @@ describe("Chronological list row actions (⋮ menu)", () => {
     expect(screen.queryByTestId("row-menu-rename")).toBeNull();
   });
 
-  it("suppresses the browser context menu and shows a right-side hover preview", async () => {
+  it("打开文件浏览 calls onBrowseFiles with the session workspace (in-app, not OS reveal)", async () => {
+    stubFetch([
+      { match: "/v1/personas", method: "GET", json: PERSONAS },
+      { match: "/v1/settings", method: "GET", json: { nav_layout: "flat" } },
+    ]);
+    const onBrowseFiles = vi.fn();
+    render(<Sidebar {...baseProps} onBrowseFiles={onBrowseFiles} />);
+    await screen.findByText("incident watch");
+    openOpsMenu();
+    fireEvent.click(screen.getByTestId("row-menu-reveal"));
+    expect(onBrowseFiles).toHaveBeenCalledWith(
+      "/w",
+      expect.objectContaining({ sessionId: "s-ops-1", workspace: "/w", agent: "ops" }),
+    );
+  });
+
+  it("right-click opens the same task menu as ⋮ (no browser Save/Print/Refresh)", async () => {
     stubFetch([
       { match: "/v1/personas", method: "GET", json: PERSONAS },
       { match: "/v1/settings", method: "GET", json: { nav_layout: "flat" } },
@@ -188,6 +214,11 @@ describe("Chronological list row actions (⋮ menu)", () => {
 
     // Native Refresh/Save/Print menu must not appear — preventDefault on contextmenu.
     expect(fireEvent.contextMenu(row)).toBe(false);
+    // Same actions as the row ⋮ menu.
+    expect(screen.getByTestId("row-menu-pin").textContent).toContain("置顶任务");
+    expect(screen.getByTestId("row-menu-conversation").textContent).toContain("对话管理");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("row-menu-pin")).toBeNull();
 
     vi.useFakeTimers();
     fireEvent.mouseEnter(row);
@@ -207,6 +238,80 @@ describe("Chronological list row actions (⋮ menu)", () => {
     await vi.advanceTimersByTimeAsync(200); // delayed hide so the pin stays clickable
     expect(screen.queryByTestId("session-row-preview")).toBeNull();
     vi.useRealTimers();
+  });
+
+  it("right-click on a project folder opens project-level actions", async () => {
+    stubFetch([
+      { match: "/v1/personas", method: "GET", json: PERSONAS },
+      { match: "/v1/settings", method: "GET", json: { nav_layout: "flat" } },
+      { match: "/v1/workspaces/reveal", method: "POST", json: { ok: true } },
+    ]);
+    render(<Sidebar {...baseProps} workspace="/w" agent="ops" />);
+    const folder = await screen.findByTestId("project-folder");
+    const header = folder.firstElementChild as HTMLElement;
+    expect(fireEvent.contextMenu(header)).toBe(false);
+    expect(screen.getByTestId("project-context-menu")).toBeTruthy();
+    expect(screen.getByTestId("project-menu-new-task").textContent).toContain("在此项目新建任务");
+    fireEvent.click(screen.getByTestId("project-menu-new-task"));
+    expect(baseProps.onNewSessionInWorkspace).toHaveBeenCalledWith("ops", "/w");
+  });
+
+  it("renames a project via the context menu (display label only)", async () => {
+    stubFetch([
+      { match: "/v1/personas", method: "GET", json: PERSONAS },
+      { match: "/v1/settings", method: "GET", json: { nav_layout: "flat" } },
+    ]);
+    render(
+      <Sidebar
+        {...baseProps}
+        workspace="/w"
+        agent="ops"
+        workspaceLabels={{ "/w": "OPEN WORK" }}
+      />,
+    );
+    expect(await screen.findByText("OPEN WORK")).toBeTruthy();
+    const folder = screen.getByTestId("project-folder");
+    fireEvent.contextMenu(folder.firstElementChild as HTMLElement);
+    fireEvent.click(screen.getByTestId("project-menu-rename"));
+    const input = screen.getByTestId("project-rename-input") as HTMLInputElement;
+    expect(input.value).toBe("OPEN WORK");
+    fireEvent.change(input, { target: { value: "我的项目" } });
+    fireEvent.click(screen.getByTestId("project-rename-confirm"));
+    expect(baseProps.onRenameProject).toHaveBeenCalledWith("/w", "我的项目");
+  });
+});
+
+describe("Project-folder task list", () => {
+  it("groups by project, adds a task inside the folder, and keeps pins inside the project", async () => {
+    stubFetch([
+      { match: "/v1/personas", method: "GET", json: PERSONAS },
+      { match: "/v1/settings", method: "GET", json: { nav_layout: "flat" } },
+    ]);
+    const pinnedOps: SessionInfo = {
+      ...SESSIONS[0],
+      session_id: "s-ops-pinned",
+      title: "pinned in project",
+      pinned: true,
+      updated_at: "2026-06-28",
+    };
+    render(
+      <Sidebar
+        {...baseProps}
+        sessions={[SESSIONS[0], pinnedOps, SESSIONS[1]]}
+        workspace="/w"
+        agent="ops"
+      />,
+    );
+
+    expect(await screen.findByText("任务列表")).toBeTruthy();
+    expect(screen.getByTestId("project-folder")).toBeTruthy();
+    // Project-bound pin stays under the folder — not in the global 已置顶 band.
+    expect(screen.queryByText("已置顶")).toBeNull();
+    expect(screen.getByText("pinned in project")).toBeTruthy();
+    expect(screen.getByText("incident watch")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("project-new-task"));
+    expect(baseProps.onNewSessionInWorkspace).toHaveBeenCalledWith("ops", "/w");
   });
 });
 

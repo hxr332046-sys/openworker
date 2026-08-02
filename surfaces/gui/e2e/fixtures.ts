@@ -524,6 +524,14 @@ export async function mockApi(page: import("@playwright/test").Page) {
     { ...OPS_SESSION },
     { ...SLACK_SESSION },
   ];
+  // Per-session transcripts (empty by default — rewind.spec seeds via rewind POST truncations).
+  const REWIND_SEED_MESSAGES = [
+    { role: "user", content: "first prompt", ts: 1 },
+    { role: "assistant", content: "first answer", ts: 2 },
+    { role: "user", content: "second prompt", ts: 3 },
+    { role: "assistant", content: "second answer", ts: 4 },
+  ];
+  const sessionMessages: Record<string, any[]> = {};
   // Inbox items + the outbound routing binding — mutable for resolve + the inline Slack config.
   const inbox: any[] = INBOX_ITEMS.map((i) => ({ ...i }));
   const routing: { name: string; channel: string | null; target: string } = {
@@ -827,7 +835,34 @@ export async function mockApi(page: import("@playwright/test").Page) {
       }
       return json({ roots });
     }
-    if (/\/v1\/sessions\/[^/]+\/messages$/.test(p)) return json({ messages: [] });
+    if (/\/v1\/sessions\/[^/]+\/tips$/.test(p)) {
+      return json({
+        tips: [
+          { id: "tip1", ts: 1, message_index: 0, mode: "tree" },
+          { id: "tip2", ts: 2, message_index: 2, mode: "tree" },
+        ],
+        mode: "tree",
+        rewind_supported: true,
+      });
+    }
+    if (/\/v1\/sessions\/[^/]+\/rewind$/.test(p) && m === "POST") {
+      const id = decodeURIComponent(p.split("/").slice(-2)[0]);
+      const keep = Number((req.postDataJSON() || {}).keep_through);
+      const cur = sessionMessages[id] || REWIND_SEED_MESSAGES.map((m) => ({ ...m }));
+      sessionMessages[id] = cur.slice(0, keep + 1);
+      return json({
+        ok: true,
+        message_count: keep + 1,
+        keep_through: keep,
+        tip_id: "tip1",
+        restored_files: true,
+        mode: "tree",
+      });
+    }
+    if (/\/v1\/sessions\/[^/]+\/messages$/.test(p)) {
+      const id = decodeURIComponent(p.split("/").slice(-2)[0]);
+      return json({ messages: sessionMessages[id] || [] });
+    }
     if (/\/v1\/sessions\/[^/]+\/unattended$/.test(p)) {
       const id = decodeURIComponent(p.split("/").slice(-2)[0]);
       if (m === "POST") {
@@ -946,6 +981,47 @@ export async function mockApi(page: import("@playwright/test").Page) {
     if (p.endsWith("/v1/workspaces/open") && m === "POST") {
       const b = req.postDataJSON();
       return json({ ok: true, path: b.path, git_branch: "main" });
+    }
+    // In-app project picker (DiskBrowser): list / mutate any local path.
+    if (p.includes("/v1/workspaces/fs") && m === "GET") {
+      const path = new URL(req.url()).searchParams.get("path") || "";
+      if (!path) {
+        return json({
+          ok: true,
+          path: "",
+          parent: null,
+          writable: false,
+          entries: [{ name: "C:", path: "C:\\", kind: "dir", size: 0, modified_at: 0 }],
+        });
+      }
+      const here = path === "~" ? "C:\\Users\\me" : path;
+      return json({
+        ok: true,
+        path: here,
+        parent: here === "C:\\" ? "" : "C:\\",
+        writable: true,
+        entries: [
+          {
+            name: "Reports",
+            path: `${here}\\Reports`.replace(/\\\\/g, "\\"),
+            kind: "dir",
+            size: 0,
+            modified_at: 0,
+          },
+        ],
+      });
+    }
+    if (p.endsWith("/v1/workspaces/fs") && m === "POST") {
+      return json({ ok: true, path: "/tmp", parent: "", writable: true, entries: [] });
+    }
+    if (p.endsWith("/v1/workspaces/label") && m === "POST") {
+      const b = req.postDataJSON() || {};
+      return json({
+        ok: true,
+        path: b.path,
+        label: (b.label || "").trim() || null,
+        labels: (b.label || "").trim() ? { [b.path]: b.label.trim() } : {},
+      });
     }
     // must precede the /v1/personas/{id} catch-all (install matches it too)
     if (p.endsWith("/v1/personas/install") && m === "POST") {

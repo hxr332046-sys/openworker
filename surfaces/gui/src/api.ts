@@ -97,14 +97,103 @@ export async function openWorkspace(
   return res.json();
 }
 
-/** Open a workspace / session folder in the OS file manager (Finder / Explorer / xdg-open). */
-export async function revealFolder(path: string): Promise<{ ok: boolean; error?: string }> {
-  const res = await fetch(`${httpBase()}/v1/workspaces/reveal`, {
+/** Disk entry for the in-app project picker (absolute paths; not session-sandboxed). */
+export interface DiskEntry {
+  name: string;
+  path: string;
+  kind: "dir" | "file";
+  size: number;
+  modified_at: number;
+}
+
+export interface DiskListing {
+  ok: boolean;
+  error?: string;
+  path?: string;
+  parent?: string | null;
+  writable?: boolean;
+  entries?: DiskEntry[];
+}
+
+export async function listDisk(path = ""): Promise<DiskListing> {
+  const q = new URLSearchParams({ path });
+  const res = await fetch(`${httpBase()}/v1/workspaces/fs?${q.toString()}`);
+  return res.json();
+}
+
+export async function mutateDisk(body: {
+  action: "mkdir" | "rename" | "delete";
+  path: string;
+  name?: string;
+}): Promise<DiskListing> {
+  const res = await fetch(`${httpBase()}/v1/workspaces/fs`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path }),
+    body: JSON.stringify(body),
   });
   return res.json();
+}
+
+/** Open a workspace / session folder in the OS file manager (Finder / Explorer / xdg-open). */
+export async function revealFolder(path: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${httpBase()}/v1/workspaces/reveal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+    });
+    if (!res.ok) return { ok: false, error: `reveal failed (${res.status})` };
+    return res.json();
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "reveal failed" };
+  }
+}
+
+/** Open a session's bound project folder, or its dialogue-log folder, in the OS file manager.
+ * Falls back to /v1/workspaces/reveal when the sidecar is older (no /sessions/.../reveal). */
+export async function revealSession(
+  sessionId: string,
+  target: "project" | "conversation",
+  fallbackPath?: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${httpBase()}/v1/sessions/${encodeURIComponent(sessionId)}/reveal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (data.ok) return { ok: true };
+      // Endpoint exists but target path missing — try fallbacks below.
+      if (!fallbackPath && target !== "conversation") {
+        return { ok: false, error: data.error || "reveal failed" };
+      }
+    }
+  } catch {
+    // older sidecar / network — fall through
+  }
+
+  if (target === "project") {
+    const path = (fallbackPath || "").trim();
+    if (!path) return { ok: false, error: "no bound project directory" };
+    return revealFolder(path);
+  }
+
+  // conversation fallback: open the shared conversations directory from settings
+  try {
+    const settings = await getSettings();
+    const sep = (settings.secrets_path || "").includes("\\") ? "\\" : "/";
+    const dir =
+      settings.conversations_dir ||
+      (settings.secrets_path
+        ? settings.secrets_path.replace(/[/\\][^/\\]+$/, "") + `${sep}conversations`
+        : "");
+    if (!dir) return { ok: false, error: "conversation directory unknown" };
+    return revealFolder(dir);
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "reveal failed" };
+  }
 }
 
 export async function getTrustedWorkspaces(): Promise<WorkspaceCommandTrust[]> {
@@ -128,6 +217,40 @@ export async function getSessions(workspace?: string): Promise<SessionInfo[]> {
   const q = workspace ? `?workspace=${encodeURIComponent(workspace)}` : "";
   const res = await fetch(`${httpBase()}/v1/sessions${q}`);
   return (await res.json()).sessions ?? [];
+}
+
+/** Sessions plus display-only project nicknames (path → label). */
+export async function getSessionsWithLabels(workspace?: string): Promise<{
+  sessions: SessionInfo[];
+  workspaceLabels: Record<string, string>;
+}> {
+  const q = workspace ? `?workspace=${encodeURIComponent(workspace)}` : "";
+  const res = await fetch(`${httpBase()}/v1/sessions${q}`);
+  const data = await res.json();
+  return {
+    sessions: data.sessions ?? [],
+    workspaceLabels: data.workspace_labels ?? {},
+  };
+}
+
+/** Set or clear a display-only project name. Does not rename the folder on disk. */
+export async function setWorkspaceLabel(
+  path: string,
+  label: string,
+): Promise<{ ok: boolean; error?: string; path?: string; labels?: Record<string, string> }> {
+  try {
+    const res = await fetch(`${httpBase()}/v1/workspaces/label`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, label }),
+    });
+    if (!res.ok) return { ok: false, error: `重命名失败（${res.status}）` };
+    const data = await res.json();
+    if (!data?.ok) return { ok: false, error: data?.error || "重命名失败" };
+    return data;
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "重命名失败" };
+  }
 }
 
 // A structured connector-delivered inbound message (§3.1). Attached to the user message it framed,
@@ -160,6 +283,41 @@ export interface ConversationMessage {
 export async function getSessionMessages(sessionId: string): Promise<ConversationMessage[]> {
   const res = await fetch(`${httpBase()}/v1/sessions/${sessionId}/messages`);
   return (await res.json()).messages ?? [];
+}
+
+export type SessionTip = {
+  id: string;
+  ts: number;
+  message_index: number;
+  git_commit?: string;
+  label?: string;
+  mode?: string;
+};
+
+export async function getSessionTips(sessionId: string): Promise<{
+  tips: SessionTip[];
+  mode: string | null;
+  rewind_supported: boolean;
+}> {
+  const res = await fetch(`${httpBase()}/v1/sessions/${encodeURIComponent(sessionId)}/tips`);
+  const body = await res.json();
+  return {
+    tips: body.tips ?? [],
+    mode: body.mode ?? null,
+    rewind_supported: !!body.rewind_supported,
+  };
+}
+
+export async function rewindSession(
+  sessionId: string,
+  keepThrough: number,
+): Promise<{ ok: boolean; error?: string; message_count?: number; code?: number }> {
+  const res = await fetch(`${httpBase()}/v1/sessions/${encodeURIComponent(sessionId)}/rewind`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ keep_through: keepThrough }),
+  });
+  return res.json();
 }
 
 export async function renameSession(sessionId: string, title: string): Promise<{ ok: boolean; error?: string }> {
@@ -270,6 +428,53 @@ export async function removeRoot(
     `${httpBase()}/v1/sessions/${encodeURIComponent(sessionId)}/roots?${q.toString()}`,
     { method: "DELETE" },
   );
+  return res.json();
+}
+
+// -- in-app file browser (sandboxed to session roots) -------------------------
+export interface FsEntry {
+  name: string;
+  rel: string;
+  kind: "dir" | "file";
+  size: number;
+  modified_at: number;
+}
+
+export interface FsListing {
+  ok: boolean;
+  error?: string;
+  root?: string;
+  rel?: string;
+  writable?: boolean;
+  entries?: FsEntry[];
+}
+
+export async function listFs(
+  sessionId: string,
+  root: string,
+  rel = "",
+): Promise<FsListing> {
+  const q = new URLSearchParams({ root, rel });
+  const res = await fetch(
+    `${httpBase()}/v1/sessions/${encodeURIComponent(sessionId)}/fs?${q.toString()}`,
+  );
+  return res.json();
+}
+
+export async function mutateFs(
+  sessionId: string,
+  body: {
+    action: "mkdir" | "rename" | "delete";
+    root: string;
+    rel: string;
+    name?: string;
+  },
+): Promise<FsListing> {
+  const res = await fetch(`${httpBase()}/v1/sessions/${encodeURIComponent(sessionId)}/fs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
   return res.json();
 }
 
@@ -698,6 +903,9 @@ export interface ModelSettings {
   surfaces: SurfaceVisibility;
   scratch_base: string;
   secrets_path: string;  // OS-native on-disk location the server reports (not hardcoded)
+  /** Directory containing conversations/<session_id>.jsonl dialogue logs. */
+  conversations_dir?: string;
+  state_dir?: string;
   // Sidebar layout preference (§7): "flat" = the persona accordions / today's list; "grouped" =
   // bounded per-persona cards. Defaults to "flat" (absent → flat) so the GUI is robust to an older
   // backend that hasn't shipped the field yet.

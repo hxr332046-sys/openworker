@@ -12,6 +12,7 @@ import {
   INBOX_UNLOCK,
   PERSONAS_CHANGED,
   revealFolder,
+  revealSession,
   setNavLayout,
   waitForCloudSignIn,
   type Automation,
@@ -118,18 +119,27 @@ interface Props {
   workspace: string;
   surfaces: SurfaceVisibility;
   sessions: SessionInfo[];
+  /** Display-only project nicknames (workspace path → label). */
+  workspaceLabels?: Record<string, string>;
   projects: RecentWorkspace[];
   activeSession: string;
   onSwitchAgent: (agent: string) => void;
   onNewSession: (agent: string) => void;
+  // New task inside an existing project folder (keeps workspace; no folder gate).
+  onNewSessionInWorkspace: (agent: string, workspace: string) => void;
   onSelectSession: (id: string, workspace: string, agent: string) => void;
   onNewProject: (persona: string) => void;
   onRenameSession: (id: string, title: string) => void;
+  /** Display-only project rename — does not move the folder or rewrite sessions. */
+  onRenameProject: (path: string, label: string) => void;
   onDeleteSession: (id: string) => void;
   onArchiveSession: (id: string, archived: boolean) => void;
   onTogglePin: (id: string, pinned: boolean) => void;
-  // Open the session and land on the rail's Access / files panel ("文件管理").
-  onManageFiles: (id: string, workspace: string, agent: string) => void;
+  /** Open the in-app file browser for a project/workspace path. */
+  onBrowseFiles?: (
+    workspacePath: string,
+    opts?: { sessionId?: string; workspace?: string; agent?: string },
+  ) => void;
   onManage: () => void;
   // Grouped-nav gear + New-session menu's "管理角色…" entry points (§7).
   onOpenPersona: (id: string) => void;
@@ -239,6 +249,9 @@ export function Sidebar(props: Props) {
   }, []);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
+  // Inline rename for a project folder (display label only).
+  const [editingProject, setEditingProject] = useState<string | null>(null);
+  const [editProjectValue, setEditProjectValue] = useState("");
   // Two-step delete inside the row's ⋮ menu: Delete arms ("Delete?"), a second click deletes.
   // Archive is the primary way to put a conversation away — one click, reversible.
   const [confirmDelId, setConfirmDelId] = useState<string | null>(null);
@@ -250,6 +263,22 @@ export function Sidebar(props: Props) {
     top: number;
     left: number;
     anchor: HTMLElement;
+  } | null>(null);
+  // Project-folder context menu (right-click on a project row — not the same as session ⋮).
+  const [projMenu, setProjMenu] = useState<{
+    path: string;
+    label: string;
+    isOpen: boolean;
+    agent: string;
+    order: string[];
+    top: number;
+    left: number;
+  } | null>(null);
+  // Blank-area / "任务列表" header menu — only "收起全部项目".
+  const [listMenu, setListMenu] = useState<{
+    top: number;
+    left: number;
+    order: string[];
   } | null>(null);
   // Hover preview card to the right of a session row (replaces the native title tooltip).
   const [rowPreview, setRowPreview] = useState<{
@@ -326,11 +355,27 @@ export function Sidebar(props: Props) {
     setRowMenu(null);
     setConfirmDelId(null);
   };
+  const closeProjMenu = () => setProjMenu(null);
+  const closeListMenu = () => setListMenu(null);
+  const closeAllMenus = () => {
+    closeRowMenu();
+    closeProjMenu();
+    closeListMenu();
+  };
+  const placeMenu = (clientX: number, clientY: number, menuW = 184, menuH = 200) => {
+    let left = clientX;
+    let top = clientY;
+    if (left + menuW > window.innerWidth - 8) left = window.innerWidth - menuW - 8;
+    if (top + menuH > window.innerHeight - 8) top = Math.max(8, window.innerHeight - menuH - 8);
+    return { top: Math.max(8, top), left: Math.max(8, left) };
+  };
   const openRowMenu = (id: string, anchor: HTMLElement) => {
     hideRowPreview();
+    closeProjMenu();
+    closeListMenu();
     const r = anchor.getBoundingClientRect();
     const MENU_W = 184; // min-w-[11.5rem] — fits "在资源管理器打开"
-    const MENU_H = 180; // ~5 items + divider; only used to flip upward near the window bottom
+    const MENU_H = 200; // ~5 items + divider; only used to flip upward near the window bottom
     setConfirmDelId(null);
     setRowMenu({
       id,
@@ -339,15 +384,32 @@ export function Sidebar(props: Props) {
       anchor,
     });
   };
+  // Right-click on a task row — same actions as ⋮, anchored at the cursor.
+  const openRowMenuAt = (id: string, clientX: number, clientY: number, anchor: HTMLElement) => {
+    hideRowPreview();
+    closeProjMenu();
+    closeListMenu();
+    setConfirmDelId(null);
+    const { top, left } = placeMenu(clientX, clientY);
+    setRowMenu({ id, top, left, anchor });
+  };
   useEffect(() => {
-    if (!rowMenu) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRowMenu();
+    if (!rowMenu && !projMenu && !listMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeAllMenus();
+    };
     // Scrolling an ANCESTOR of the anchor row detaches the fixed menu from it — dismiss.
     // Filter by containment: unrelated scrollers (the transcript auto-follow during a
     // streaming turn fires constantly) must not close the menu.
     const onScroll = (e: Event) => {
       const t = e.target;
-      if (t === document || (t instanceof Node && t.contains(rowMenu.anchor))) closeRowMenu();
+      if (rowMenu && (t === document || (t instanceof Node && t.contains(rowMenu.anchor)))) {
+        closeRowMenu();
+      }
+      if (projMenu || listMenu) {
+        closeProjMenu();
+        closeListMenu();
+      }
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("scroll", onScroll, true);
@@ -356,7 +418,7 @@ export function Sidebar(props: Props) {
       window.removeEventListener("scroll", onScroll, true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rowMenu]);
+  }, [rowMenu, projMenu, listMenu]);
   useEffect(() => {
     if (!rowPreview) return;
     const onScroll = () => hideRowPreview();
@@ -439,9 +501,14 @@ export function Sidebar(props: Props) {
     return next;
   };
 
-  // Pinned sessions across ALL personas — the cross-persona band at the top (manual pins only).
+  // Cross-persona Pinned band: only pins that are NOT bound to a project folder.
+  // Project-scoped pins stay inside their project group (Chinese-tool pattern: pin ≠ leave project).
   const pinnedSessions = props.sessions.filter(
-    (s) => s.pinned && !s.session_id.startsWith("__") && !s.archived,
+    (s) =>
+      s.pinned &&
+      !s.session_id.startsWith("__") &&
+      !s.archived &&
+      !(s.workspace || "").trim(),
   );
   // §31 (revised 2026-07-21): mention-spawned sessions list chronologically in Recent like any
   // other session — the OriginIcon in the row's indicator cluster marks where they came from.
@@ -505,16 +572,23 @@ export function Sidebar(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [totalAttention]);
 
-  // Body data is keyed to the BROWSED persona (only one body renders at a time). Pinned sessions are
-  // EXCLUDED here: they live in the cross-persona Pinned band only, so they don't repeat inside the
-  // persona group / project list (matching the flat layout's Recent, which also drops pinned).
+  // Body data is keyed to the BROWSED persona (only one body renders at a time).
+  // Project-folder pins stay in the project list (sorted to the top of that folder); only
+  // workspace-less pins go to the global 已置顶 band.
   const all = props.sessions.filter((s) => s.agent === browseKey && !s.session_id.startsWith("__"));
-  const mine = all.filter((s) => !s.archived && !s.pinned);
-  const archived = all.filter((s) => s.archived);
   // Only PROJECT-SCOPED personas group sessions by project (git-bound Code, project-bound Ops).
   // Scratch/deliverable conversations are orphan (each has its own per-conversation scratch dir),
   // so they list flat. Workspace-aware (not id-aware) — any git/project persona gets Projects.
   const workspaceSurface = isProjectScoped(personaOf(browseKey));
+  const mine = all.filter(
+    (s) => !s.archived && (!s.pinned || (workspaceSurface && !!(s.workspace || "").trim())),
+  );
+  const archived = all.filter((s) => s.archived);
+
+  const sortInProject = (a: SessionInfo, b: SessionInfo) => {
+    if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+    return (b.updated_at || "").localeCompare(a.updated_at || "");
+  };
 
   // Search now lives in the SearchModal (command-palette overlay), so the sidebar lists never filter
   // in place — these stay constant and the `.filter(matches)` / `normalizedQuery ? …` call sites
@@ -522,16 +596,49 @@ export function Sidebar(props: Props) {
   const normalizedQuery = "";
   const matches = (_s: SessionInfo) => true;
 
-  // Recent = every non-pinned, non-archived, real session across ALL personas, newest first
-  // (by updated_at; missing timestamps keep store order), search-filtered. Drives the flat layout.
+  // Flat layout: every non-archived real session. Project-bound pins stay in their folder;
+  // workspace-less pins stay in the global band (excluded here).
   const recentSessions = [...props.sessions]
-    .filter((s) => !s.archived && !s.session_id.startsWith("__") && !s.pinned)
+    .filter(
+      (s) =>
+        !s.archived &&
+        !s.session_id.startsWith("__") &&
+        !(s.pinned && !(s.workspace || "").trim()),
+    )
     .filter((s) => personaVisible(s.agent))
     .filter(matches)
     .sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || ""));
 
+  // Flat layout body: group by project directory when any session has a workspace.
+  // Pins sort to the top of their own project; they never float above other projects.
+  const flatProjectGroups = useMemo(() => {
+    const map = new Map<string, SessionInfo[]>();
+    const orphan: SessionInfo[] = [];
+    for (const s of recentSessions) {
+      const ws = (s.workspace || "").trim();
+      if (!ws) {
+        orphan.push(s);
+        continue;
+      }
+      if (!map.has(ws)) map.set(ws, []);
+      map.get(ws)!.push(s);
+    }
+    for (const list of map.values()) list.sort(sortInProject);
+    orphan.sort(sortInProject);
+    const order = [...map.keys()].sort((pa, pb) => {
+      const ta = map.get(pa)?.[0]?.updated_at || "";
+      const tb = map.get(pb)?.[0]?.updated_at || "";
+      return tb.localeCompare(ta);
+    });
+    if (props.workspace && order.includes(props.workspace)) {
+      order.splice(order.indexOf(props.workspace), 1);
+      order.unshift(props.workspace);
+    }
+    return { order, map, orphan };
+  }, [recentSessions, props.workspace]);
+
   // Row actions live behind ONE ⋮ kebab per row (FB-011: four hover icons read as clutter) —
-  // the menu offers 置顶 · 资源管理器 · 文件管理 · 重命名 · 删除, with the two-step delete
+  // the menu offers 置顶 · 资源管理器 · 对话管理 · 重命名 · 删除, with the two-step delete
   // confirm kept inside it. Shared by BOTH row styles, so the chronological cardRow offers the
   // same actions as the persona accordion's sessionRow.
   const rowActions = (s: SessionInfo, title: string) => {
@@ -608,15 +715,29 @@ export function Sidebar(props: Props) {
               {item(
                 "row-menu-reveal",
                 "folder",
-                "在资源管理器打开",
+                "打开文件浏览",
                 () => {
-                  void revealFolder(s.workspace);
+                  // In-app file browser (Access rail) — not the OS Explorer.
+                  if (props.onBrowseFiles && s.workspace?.trim()) {
+                    props.onBrowseFiles(s.workspace, {
+                      sessionId: s.session_id,
+                      workspace: s.workspace,
+                      agent: s.agent,
+                    });
+                    return;
+                  }
+                  void revealSession(s.session_id, "project", s.workspace).then((r) => {
+                    if (!r.ok) window.alert(r.error || "无法打开项目目录");
+                  });
                 },
                 { disabled: !hasWorkspace },
               )}
-              {item("row-menu-files", "audit", "文件管理", () =>
-                props.onManageFiles(s.session_id, s.workspace || "", s.agent),
-              )}
+              {item("row-menu-conversation", "audit", "对话管理", () => {
+                // Dialogue log under Hugo state dir (conversations/<id>.jsonl).
+                void revealSession(s.session_id, "conversation").then((r) => {
+                  if (!r.ok) window.alert(r.error || "无法打开对话目录");
+                });
+              })}
               {item("row-menu-rename", "pencil", "重命名", () => {
                 setEditingId(s.session_id);
                 setEditValue(title);
@@ -658,16 +779,137 @@ export function Sidebar(props: Props) {
     );
   };
 
-  // Shared hover / context-menu wiring for session rows: suppress the browser's Refresh/Save/
-  // Print menu, and show the right-side preview card after a short dwell.
+  // Shared hover / context-menu wiring for session rows: right-click opens the same menu as ⋮
+  // (no browser Save/Print/Refresh), hover still shows the preview card.
   const rowHoverHandlers = (s: SessionInfo, title: string, editing: boolean) => ({
-    onContextMenu: (e: MouseEvent) => e.preventDefault(),
+    onContextMenu: (e: MouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (editing) return;
+      openRowMenuAt(s.session_id, e.clientX, e.clientY, e.currentTarget);
+    },
     onMouseEnter: (e: MouseEvent<HTMLElement>) => {
       if (editing || rowMenu?.id === s.session_id) return;
       scheduleRowPreview(s, title, e.currentTarget);
     },
     onMouseLeave: () => scheduleHideRowPreview(),
   });
+
+  /** XOR toggle model: `open = defaultOpen !== projToggled.has(proj)`. Force desired open states. */
+  const setProjectsOpenState = (order: string[], wantOpen: (proj: string) => boolean) => {
+    setProjToggled(() => {
+      const next = new Set<string>();
+      for (const proj of order) {
+        const isActive = proj === props.workspace;
+        const activeInOrder = !!props.workspace && order.includes(props.workspace);
+        const defaultOpen = isActive || (!activeInOrder && proj === order[0]);
+        const open = wantOpen(proj);
+        // open === defaultOpen XOR has  →  has === (open !== defaultOpen)
+        if (open !== defaultOpen) next.add(proj);
+      }
+      return next;
+    });
+  };
+
+  const lookupProjectLabel = (path: string): string | undefined => {
+    const labels = props.workspaceLabels;
+    if (!labels || !path) return undefined;
+    if (labels[path]) return labels[path];
+    // Slash / case differences between session.workspace and realpath keys.
+    const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const want = norm(path);
+    for (const [k, v] of Object.entries(labels)) {
+      if (norm(k) === want) return v;
+    }
+    return undefined;
+  };
+
+  const projectDisplayName = (path: string) =>
+    lookupProjectLabel(path) || baseName(path) || path || "未命名项目";
+
+  const beginRenameProject = (path: string) => {
+    closeAllMenus();
+    setEditingProject(path);
+    setEditProjectValue(projectDisplayName(path));
+  };
+
+  const commitRenameProject = () => {
+    if (!editingProject) return;
+    const path = editingProject;
+    const next = editProjectValue.trim();
+    const prev = projectDisplayName(path);
+    setEditingProject(null);
+    // Empty → clear custom label (fall back to folder name). Same name → no-op.
+    if (next === prev) return;
+    const label = !next || next === baseName(path) ? "" : next;
+    props.onRenameProject(path, label);
+  };
+
+  /** Inline rename field + 确定 — save is explicit (Enter / 确定), Escape cancels. */
+  const projectRenameEditor = () => (
+    <>
+      <input
+        className="flex-1 min-w-0 px-1.5 py-0.5 rounded-md bg-panel border border-accent text-[12.5px] text-ink outline-none"
+        value={editProjectValue}
+        autoFocus
+        data-testid="project-rename-input"
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => setEditProjectValue(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commitRenameProject();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            setEditingProject(null);
+          }
+        }}
+      />
+      <button
+        type="button"
+        className="shrink-0 px-1.5 h-5 rounded text-[11px] font-medium text-accent hover:bg-accentSoft"
+        title="确定"
+        aria-label="确定"
+        data-testid="project-rename-confirm"
+        onMouseDown={(e) => {
+          // Prevent input blur races before click.
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          commitRenameProject();
+        }}
+      >
+        确定
+      </button>
+    </>
+  );
+
+  const openProjectContextMenu = (
+    e: MouseEvent<HTMLElement>,
+    opts: { path: string; label: string; isOpen: boolean; agent: string; order: string[] },
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    hideRowPreview();
+    closeRowMenu();
+    closeListMenu();
+    const { top, left } = placeMenu(e.clientX, e.clientY, 184, 180);
+    setProjMenu({ ...opts, top, left });
+  };
+
+  const openListContextMenu = (e: MouseEvent, order: string[]) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (order.length === 0) return;
+    hideRowPreview();
+    closeRowMenu();
+    closeProjMenu();
+    const { top, left } = placeMenu(e.clientX, e.clientY, 168, 56);
+    setListMenu({ top, left, order });
+  };
 
   // A compact session row (mock §141 grouped/recent rows): one-line title + right-side indicators,
   // with the ⋮ actions kebab revealed on hover. Used in accordion bodies + grouped cards.
@@ -786,8 +1028,9 @@ export function Sidebar(props: Props) {
           />
         ) : (
           <>
-            <span className="min-w-0 flex-1 block truncate text-[13px] font-medium">
-              {title}
+            <span className="min-w-0 flex-1 flex items-center gap-1.5 truncate text-[13px] font-medium">
+              {s.pinned && <Icon name="pin" size={11} className="text-faint shrink-0" />}
+              <span className="truncate">{title}</span>
             </span>
             <span
               className={
@@ -857,10 +1100,26 @@ export function Sidebar(props: Props) {
     const filterPersonaList = (personas || []).filter(
       (p) => (p.enabled && p.surfaced) || agentsWithSessions.has(p.id),
     );
+    // Project paths for the blank-area "收起全部" action — flat layout uses workspace groups;
+    // grouped layout falls back to every non-empty workspace currently listed.
+    const listOrder =
+      flatProjectGroups.order.length > 0
+        ? flatProjectGroups.order
+        : [
+            ...new Set(
+              props.sessions
+                .filter((s) => !s.archived && !s.session_id.startsWith("__") && (s.workspace || "").trim())
+                .map((s) => s.workspace.trim()),
+            ),
+          ];
     return (
-    <div className="relative flex items-center justify-between px-1.5 mb-1" data-testid="recent-header">
+    <div
+      className="relative flex items-center justify-between px-1.5 mb-1"
+      data-testid="recent-header"
+      onContextMenu={(e) => openListContextMenu(e, listOrder)}
+    >
       <span className="text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold">
-        最近
+        任务列表
       </span>
       <button
         className="w-6 h-6 grid place-items-center rounded-md text-faint hover:text-ink hover:bg-paper -mr-1"
@@ -940,13 +1199,15 @@ export function Sidebar(props: Props) {
     );
   };
 
-  // Code/Cowork group by project; Chat is a flat recents list.
+  // Code/Ops group by project; Chat is a flat recents list.
   const byProject = useMemo(() => {
     const grouped = new Map<string, SessionInfo[]>();
     for (const s of mine) {
-      if (!grouped.has(s.workspace)) grouped.set(s.workspace, []);
-      grouped.get(s.workspace)!.push(s);
+      const key = s.workspace || "";
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key)!.push(s);
     }
+    for (const list of grouped.values()) list.sort(sortInProject);
     return grouped;
   }, [mine]);
 
@@ -1009,11 +1270,11 @@ export function Sidebar(props: Props) {
             in any persona (it was redundant + the mock's grouped cards don't have it). */}
         {workspaceSurface ? (
           <>
-            {/* Codex-style Projects: a "+" header affordance, then collapsible folders whose
-                rows carry a right-aligned compact age and truncate to PROJECT_PEEK + "显示更多". */}
+            {/* Project directories: collapse/expand, pin stays inside the folder, "+" adds a
+                task in that workspace (common pattern in Chinese coding assistants). */}
             <div className="flex items-center justify-between px-1.5 pt-1">
               <span className="text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold">
-                Projects
+                项目
               </span>
               <button
                 className="w-5 h-5 grid place-items-center rounded text-faint hover:text-ink hover:bg-panel"
@@ -1027,50 +1288,80 @@ export function Sidebar(props: Props) {
             <div className="space-y-0.5">
               {projectOrder.length === 0 && (
                 <div className="px-2 py-1.5 text-[12px] text-faint leading-snug">
-                  No projects yet — start one with the + above.
+                  还没有项目 — 点上方 + 新建一个。
                 </div>
               )}
               {projectOrder.map((proj) => {
                 const list = filteredByProject.get(proj) || [];
-                if (normalizedQuery && list.length === 0) return null; // hide non-matching folders while searching
+                if (normalizedQuery && list.length === 0) return null;
                 const isActive = proj === props.workspace;
-                // Open the active project by default; if none is active (browsing from another
-                // persona), open the most-recent folder so the accordion isn't all-collapsed.
                 const activeInOrder = !!props.workspace && projectOrder.includes(props.workspace);
                 const defaultOpen = isActive || (!activeInOrder && proj === projectOrder[0]);
                 const open = !!normalizedQuery || defaultOpen !== projToggled.has(proj);
                 const showAll = !!normalizedQuery || projShowAll.has(proj);
                 const shown = showAll ? list : list.slice(0, peek);
+                const label = projectDisplayName(proj);
+                const renaming = editingProject === proj;
                 return (
-                  <div key={proj}>
+                  <div key={proj || "__empty__"} data-testid="project-folder">
                     <div
                       className={
-                        "flex items-center gap-1.5 px-1.5 py-1 rounded-lg cursor-pointer select-none hover:bg-panel " +
+                        "group/proj flex items-center gap-1 px-1.5 py-1 rounded-lg cursor-pointer select-none hover:bg-panel " +
                         (isActive ? "text-ink" : "text-muted hover:text-ink")
                       }
-                      onClick={() => setProjToggled((s) => toggleSet(s, proj))}
+                      onClick={() => {
+                        if (!renaming) setProjToggled((s) => toggleSet(s, proj));
+                      }}
+                      onContextMenu={(e) =>
+                        openProjectContextMenu(e, {
+                          path: proj,
+                          label,
+                          isOpen: open,
+                          agent: browseKey,
+                          order: projectOrder,
+                        })
+                      }
                       title={proj}
                     >
-                      <Icon name="folder" size={15} className="shrink-0" />
-                      <span
-                        className={
-                          "truncate min-w-0 text-[12.5px] " + (isActive ? "font-semibold" : "font-medium")
-                        }
-                      >
-                        {baseName(proj)}
-                      </span>
-                      {/* Disclosure chevron sits AFTER the name (Codex parity), not leading the row. */}
                       <Icon
                         name={open ? "chevronDown" : "chevronRight"}
                         size={12}
                         className="text-faint shrink-0"
                       />
+                      {renaming ? (
+                        projectRenameEditor()
+                      ) : (
+                        <span
+                          className={
+                            "truncate min-w-0 flex-1 text-[12.5px] " +
+                            (isActive ? "font-semibold" : "font-medium")
+                          }
+                        >
+                          {label}
+                        </span>
+                      )}
+                      {!renaming && (
+                      <button
+                        className="w-5 h-5 grid place-items-center rounded text-faint hover:text-ink hover:bg-paper shrink-0"
+                        title={`在 ${label} 中新建任务`}
+                        aria-label={`在 ${label} 中新建任务`}
+                        data-testid="project-new-task"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!proj) {
+                            props.onNewProject(browseKey);
+                            return;
+                          }
+                          props.onNewSessionInWorkspace(browseKey, proj);
+                        }}
+                      >
+                        <Icon name="plus" size={14} />
+                      </button>
+                      )}
                     </div>
                     {open &&
                       (list.length > 0 ? (
-                        // pl-[19px] aligns each session's name under the folder NAME (folder icon
-                        // 15 + gap 6 + row px 6 − session px 8 = 19), per Rohit's clean-column ask.
-                        <div className="space-y-0.5 pl-[19px]">
+                        <div className="space-y-0.5 pl-[18px]">
                           {shown.map((s) => sessionRow(s, { showTime: true }))}
                           {!showAll && list.length > peek && (
                             <button
@@ -1082,8 +1373,8 @@ export function Sidebar(props: Props) {
                           )}
                         </div>
                       ) : (
-                        <div className="px-2 py-1.5 pl-[19px] text-[12px] text-faint leading-snug">
-                          No conversations in this project yet.
+                        <div className="px-2 py-1.5 pl-[18px] text-[12px] text-faint leading-snug">
+                          此项目还没有任务。
                         </div>
                       ))}
                   </div>
@@ -1195,7 +1486,29 @@ export function Sidebar(props: Props) {
 
       {/* Scroll area: Pinned band + the RECENT header (with group/filter control), then the body —
           grouped (per-persona accordion) or flat (chronological list). */}
-      <div className="flex-1 overflow-y-auto px-2.5 mt-3 pb-2">
+      <div
+        className="flex-1 overflow-y-auto px-2.5 mt-3 pb-2"
+        onContextMenu={(e) => {
+          // Suppress browser Save/Print/Refresh on empty chrome; task/project rows stopPropagation.
+          e.preventDefault();
+          const order =
+            flatProjectGroups.order.length > 0
+              ? flatProjectGroups.order
+              : [
+                  ...new Set(
+                    props.sessions
+                      .filter(
+                        (s) =>
+                          !s.archived &&
+                          !s.session_id.startsWith("__") &&
+                          (s.workspace || "").trim(),
+                      )
+                      .map((s) => s.workspace.trim()),
+                  ),
+                ];
+          if (order.length > 0) openListContextMenu(e, order);
+        }}
+      >
         <div className="space-y-4">
           {pinnedBand()}
           {scheduledBand()}
@@ -1252,6 +1565,115 @@ export function Sidebar(props: Props) {
                 <div className="px-2 py-1.5 text-[12px] text-faint leading-snug">
                   {normalizedQuery ? "没有匹配的对话。" : "暂无对话。"}
                 </div>
+              ) : flatProjectGroups.order.length > 0 ? (
+                <>
+                  {flatProjectGroups.order.map((proj) => {
+                    const list = flatProjectGroups.map.get(proj) || [];
+                    const isActive = proj === props.workspace;
+                    const activeInOrder =
+                      !!props.workspace && flatProjectGroups.order.includes(props.workspace);
+                    const defaultOpen =
+                      isActive || (!activeInOrder && proj === flatProjectGroups.order[0]);
+                    const open = defaultOpen !== projToggled.has(proj);
+                    const showAll = projShowAll.has(proj);
+                    const shown = showAll ? list : list.slice(0, peek);
+                    const label = projectDisplayName(proj);
+                    const renaming = editingProject === proj;
+                    const agentForNew =
+                      list.find((s) => s.agent === props.agent)?.agent ||
+                      list[0]?.agent ||
+                      "code";
+                    return (
+                      <div key={proj} data-testid="project-folder">
+                        <div
+                          className={
+                            "flex items-center gap-1 px-1.5 py-1 rounded-lg cursor-pointer select-none hover:bg-paper " +
+                            (isActive ? "text-ink" : "text-muted hover:text-ink")
+                          }
+                          onClick={() => {
+                            if (!renaming) setProjToggled((s) => toggleSet(s, proj));
+                          }}
+                          onContextMenu={(e) =>
+                            openProjectContextMenu(e, {
+                              path: proj,
+                              label,
+                              isOpen: open,
+                              agent: agentForNew,
+                              order: flatProjectGroups.order,
+                            })
+                          }
+                          title={proj}
+                        >
+                          <Icon
+                            name={open ? "chevronDown" : "chevronRight"}
+                            size={12}
+                            className="text-faint shrink-0"
+                          />
+                          {renaming ? (
+                            projectRenameEditor()
+                          ) : (
+                            <span
+                              className={
+                                "truncate min-w-0 flex-1 text-[12.5px] " +
+                                (isActive ? "font-semibold" : "font-medium")
+                              }
+                            >
+                              {label}
+                            </span>
+                          )}
+                          {!renaming && (
+                          <button
+                            className="w-5 h-5 grid place-items-center rounded text-faint hover:text-ink hover:bg-panel shrink-0"
+                            title={`在 ${label} 中新建任务`}
+                            aria-label={`在 ${label} 中新建任务`}
+                            data-testid="project-new-task"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              props.onNewSessionInWorkspace(agentForNew, proj);
+                            }}
+                          >
+                            <Icon name="plus" size={14} />
+                          </button>
+                          )}
+                        </div>
+                        {open && (
+                          <div className="space-y-0.5 pl-[18px]">
+                            {shown.map((s) => cardRow(s))}
+                            {!showAll && list.length > peek && (
+                              <button
+                                className="px-2 py-1 text-[12px] text-faint hover:text-muted"
+                                onClick={() => setProjShowAll((s) => toggleSet(s, proj))}
+                              >
+                                显示更多 ({list.length - peek})
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {flatProjectGroups.orphan.length > 0 && (
+                    <div className="mt-2 pt-1.5 border-t border-line space-y-0.5">
+                      <div className="px-1.5 text-[10.5px] uppercase tracking-[0.07em] text-faint font-semibold mb-1">
+                        其他
+                      </div>
+                      {(recentExpanded
+                        ? flatProjectGroups.orphan
+                        : flatProjectGroups.orphan.slice(0, RECENT_PEEK)
+                      ).map((s) => cardRow(s))}
+                      {flatProjectGroups.orphan.length > RECENT_PEEK && (
+                        <button
+                          className="w-full text-left px-2 py-1.5 text-[12px] text-muted hover:text-ink"
+                          onClick={() => setRecentExpanded((v) => !v)}
+                        >
+                          {recentExpanded
+                            ? "收起"
+                            : `显示更多（${flatProjectGroups.orphan.length - RECENT_PEEK}）`}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
               ) : (
                 <>
                   {(recentExpanded
@@ -1515,6 +1937,132 @@ export function Sidebar(props: Props) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Project-folder right-click menu — project-level only (complements task ⋮). */}
+      {projMenu && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={closeProjMenu} />
+          <div
+            className="fixed z-50 min-w-[11.5rem] rounded-xl border border-line bg-panel shadow-xl py-1"
+            style={{ top: projMenu.top, left: projMenu.left }}
+            role="menu"
+            data-testid="project-context-menu"
+          >
+            <button
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] text-left hover:bg-paper"
+              role="menuitem"
+              data-testid="project-menu-toggle"
+              onClick={() => {
+                setProjToggled((s) => toggleSet(s, projMenu.path));
+                closeProjMenu();
+              }}
+            >
+              <Icon
+                name={projMenu.isOpen ? "chevronRight" : "chevronDown"}
+                size={13}
+                className="shrink-0 text-muted"
+              />
+              <span className="flex-1">{projMenu.isOpen ? "收起项目" : "展开项目"}</span>
+            </button>
+            <button
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] text-left hover:bg-paper"
+              role="menuitem"
+              data-testid="project-menu-new-task"
+              onClick={() => {
+                closeProjMenu();
+                if (!projMenu.path) props.onNewProject(projMenu.agent);
+                else props.onNewSessionInWorkspace(projMenu.agent, projMenu.path);
+              }}
+            >
+              <Icon name="plus" size={13} className="shrink-0 text-muted" />
+              <span className="flex-1">在此项目新建任务</span>
+            </button>
+            <button
+              className={
+                "w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] text-left hover:bg-paper " +
+                (!projMenu.path ? "opacity-40 cursor-not-allowed" : "")
+              }
+              role="menuitem"
+              data-testid="project-menu-rename"
+              disabled={!projMenu.path}
+              onClick={() => {
+                if (!projMenu.path) return;
+                beginRenameProject(projMenu.path);
+              }}
+            >
+              <Icon name="pencil" size={13} className="shrink-0 text-muted" />
+              <span className="flex-1">重命名项目</span>
+            </button>
+            <button
+              className={
+                "w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] text-left hover:bg-paper " +
+                (!projMenu.path ? "opacity-40 cursor-not-allowed" : "")
+              }
+              role="menuitem"
+              data-testid="project-menu-reveal"
+              disabled={!projMenu.path}
+              onClick={() => {
+                if (!projMenu.path) return;
+                closeProjMenu();
+                if (props.onBrowseFiles) {
+                  props.onBrowseFiles(projMenu.path);
+                  return;
+                }
+                void revealFolder(projMenu.path).then((r) => {
+                  if (!r.ok) window.alert(r.error || "无法打开项目目录");
+                });
+              }}
+            >
+              <Icon name="folder" size={13} className="shrink-0 text-muted" />
+              <span className="flex-1">打开文件浏览</span>
+            </button>
+            {projMenu.order.length > 1 && (
+              <>
+                <div className="h-px bg-line my-1 mx-2" />
+                <button
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] text-left hover:bg-paper"
+                  role="menuitem"
+                  data-testid="project-menu-collapse-others"
+                  onClick={() => {
+                    const keep = projMenu.path;
+                    setProjectsOpenState(projMenu.order, (p) => p === keep);
+                    closeProjMenu();
+                  }}
+                >
+                  <Icon name="panelClose" size={13} className="shrink-0 text-muted" />
+                  <span className="flex-1">收起其他项目</span>
+                </button>
+              </>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Blank / header right-click — only collapse-all (no browser Save/Print/Refresh). */}
+      {listMenu && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={closeListMenu} />
+          <div
+            className="fixed z-50 min-w-[10.5rem] rounded-xl border border-line bg-panel shadow-xl py-1"
+            style={{ top: listMenu.top, left: listMenu.left }}
+            role="menu"
+            data-testid="list-context-menu"
+          >
+            <button
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] text-left hover:bg-paper"
+              role="menuitem"
+              data-testid="list-menu-collapse-all"
+              onClick={() => {
+                setProjectsOpenState(listMenu.order, () => false);
+                closeListMenu();
+              }}
+            >
+              <Icon name="panelClose" size={13} className="shrink-0 text-muted" />
+              <span className="flex-1">收起全部项目</span>
+            </button>
+          </div>
+        </>
       )}
     </div>
   );

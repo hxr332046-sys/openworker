@@ -96,11 +96,12 @@ export interface Attachment {
 // `ts` = unix seconds (the server's canonical-message stamp; live items stamp locally).
 // Optional: sessions saved before the server stamped timestamps have none.
 export type Item =
-  | { kind: "user"; text: string; attachments?: Attachment[]; ts?: number }
+  // `messageIndex` = index into the server's canonical messages[] (for timeline rewind).
+  | { kind: "user"; text: string; attachments?: Attachment[]; ts?: number; messageIndex?: number }
   // A connector-delivered inbound message (Slack/Salesforce/…), rendered as a structured card
   // (ConnectorMessageCard) instead of a plain user bubble. Generalizes to any connector via the
   // registry — no per-connector special-casing.
-  | { kind: "connector"; source: MessageSource }
+  | { kind: "connector"; source: MessageSource; messageIndex?: number }
   // `usage` = token counts for the whole user turn (summed across tool round-trips),
   // stamped on the final assistant answer when the turn completes.
   | { kind: "assistant"; text: string; ts?: number; reasoning?: string; usage?: TurnUsage }
