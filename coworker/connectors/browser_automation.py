@@ -207,7 +207,7 @@ class _BrowserController:
                 try:
                     out = fn(page)
                 except Exception as exc:
-                    out = {"error": str(exc)}
+                    out = _classify_browser_error(exc)
                 if "error" in out:
                     self._touch(
                         last_action=action,
@@ -258,11 +258,38 @@ def _target_locator(page, target: str):
         return page.get_by_text(target, exact=False).first
 
 
+def _classify_browser_error(exc: BaseException) -> dict[str, str]:
+    """Stable error_type for model retry routing (timeout / selector / proxy / …)."""
+    msg = str(exc)
+    low = msg.lower()
+    if "timeout" in low or "timed out" in low:
+        err_type = "timeout"
+    elif "net::" in low or "err_proxy" in low or "proxy" in low:
+        err_type = "proxy"
+    elif "ssl" in low or "certificate" in low or "tls" in low:
+        err_type = "tls"
+    elif (
+        "strict mode violation" in low
+        or "no element" in low
+        or "not found" in low
+        or "locator" in low
+        or "selector" in low
+    ):
+        err_type = "selector"
+    elif "target closed" in low or "has been closed" in low:
+        err_type = "target_closed"
+    elif "executable doesn't exist" in low or "playwright" in low:
+        err_type = "setup"
+    else:
+        err_type = "browser"
+    return {"error": msg, "error_type": err_type}
+
+
 def _safe_call(fn: Callable[[], Any]) -> dict[str, Any]:
     try:
         return fn()
     except Exception as exc:
-        return {"error": str(exc)}
+        return _classify_browser_error(exc)
 
 
 def _browser_call(action: str, fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
@@ -333,13 +360,22 @@ def make_browser_automation_tools() -> list[Callable[..., Any]]:
         url: str, wait_until: str = "domcontentloaded"
     ) -> dict[str, Any]:
         if not url.lower().startswith(("http://", "https://")):
-            return {"error": "url must start with http:// or https://"}
+            return {
+                "error": "url must start with http:// or https://",
+                "error_type": "invalid_url",
+            }
+        allowed_wait = {"load", "domcontentloaded", "networkidle", "commit"}
+        if wait_until not in allowed_wait:
+            return {
+                "error": f"wait_until must be one of {sorted(allowed_wait)}",
+                "error_type": "invalid_argument",
+            }
         # Same address guard as web_fetch. This is approval gated, so it is defense in
         # depth, not the primary control. It checks the initial model supplied URL only;
         # redirects that the browser follows internally are not hop checked here.
         blocked = check_url(url)
         if blocked:
-            return {"error": blocked}
+            return {"error": blocked, "error_type": "blocked_url"}
         return _BROWSER.call(
             "open_url",
             lambda page: (
@@ -354,8 +390,18 @@ def make_browser_automation_tools() -> list[Callable[..., Any]]:
             browser_open_url,
             _schema(
                 "browser_open_url",
-                "Open a URL in the local Playwright browser session.",
-                {"url": {"type": "string"}, "wait_until": {"type": "string"}},
+                "Open a live http(s) URL in the built-in browser session. "
+                "Prefer this (then browser_upload_file / browser_click) for site upload/analyze flows "
+                "instead of writing a new Playwright script. Use a script only for screenshots/"
+                "html2canvas after the page is already analyzed. Read — no approval.",
+                {
+                    "url": {"type": "string"},
+                    "wait_until": {
+                        "type": "string",
+                        "enum": ["load", "domcontentloaded", "networkidle", "commit"],
+                        "description": "Playwright navigation wait condition.",
+                    },
+                },
                 ["url"],
             ),
             approval=True,
@@ -423,7 +469,8 @@ def make_browser_automation_tools() -> list[Callable[..., Any]]:
             browser_click,
             _schema(
                 "browser_click",
-                "Click a visible page element by CSS selector, text=label, role=button:Name, or text fallback. Requires approval.",
+                "Click a visible page element by CSS selector, text=label, role=button:Name, or text fallback. "
+                "Use for Analyze/Submit on live pages after browser_upload_file. Requires approval.",
                 {"target": {"type": "string"}},
                 ["target"],
             ),
@@ -503,7 +550,9 @@ def make_browser_automation_tools() -> list[Callable[..., Any]]:
             browser_upload_file,
             _schema(
                 "browser_upload_file",
-                "Upload a local file through a file input. Requires approval.",
+                "Upload a local file through a file input on the current page (CSS/text target). "
+                "Preferred path for live-site file analysis vs inventing sync_playwright scripts. "
+                "Requires approval.",
                 {"target": {"type": "string"}, "path": {"type": "string"}},
                 ["target", "path"],
             ),
@@ -513,12 +562,12 @@ def make_browser_automation_tools() -> list[Callable[..., Any]]:
 
     def browser_wait(milliseconds: int = 1000, target: str = "") -> dict[str, Any]:
         def run(page):
+            # Cap both paths — an uncapped target wait can wedge the single browser worker.
+            ms = max(1, min(int(milliseconds or 1000), 30000))
             if target:
-                _target_locator(page, target).wait_for(
-                    timeout=max(1, int(milliseconds or 1000))
-                )
+                _target_locator(page, target).wait_for(timeout=ms)
             else:
-                page.wait_for_timeout(max(1, min(int(milliseconds or 1000), 30000)))
+                page.wait_for_timeout(ms)
             return {"ok": True, "url": page.url}
 
         return _BROWSER.call("wait", run)
@@ -529,8 +578,14 @@ def make_browser_automation_tools() -> list[Callable[..., Any]]:
             browser_wait,
             _schema(
                 "browser_wait",
-                "Wait for a duration or for a target element to appear.",
-                {"milliseconds": {"type": "integer"}, "target": {"type": "string"}},
+                "Wait for a duration or for a target element to appear (max 30000 ms).",
+                {
+                    "milliseconds": {
+                        "type": "integer",
+                        "description": "Milliseconds to wait (capped at 30000).",
+                    },
+                    "target": {"type": "string"},
+                },
                 [],
             ),
             approval=True,

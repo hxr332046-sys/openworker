@@ -12,7 +12,69 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Optional
+
+# Stable machine-readable denial for path sandbox misses (files/grep/artifacts). Keep the
+# human message identical everywhere so the model learns one recovery strategy.
+PATH_OUT_OF_ROOTS = "PATH_OUT_OF_ROOTS"
+PATH_OUT_OF_ROOTS_MESSAGE = "path is outside authorized folders"
+PATH_OUT_OF_ROOTS_HINT = (
+    "Call request_directory with this folder (or its parent) before reading/writing it."
+)
+
+
+def path_out_of_roots_error(*, detail: str | None = None) -> dict[str, str]:
+    out = {
+        "error": PATH_OUT_OF_ROOTS,
+        "message": PATH_OUT_OF_ROOTS_MESSAGE,
+        "hint": PATH_OUT_OF_ROOTS_HINT,
+        "recovery": "request_directory",
+    }
+    if detail:
+        out["detail"] = detail
+    return out
+
+
+def normalize_path_error(result_or_message: Any) -> Optional[dict[str, str]]:
+    """If this looks like a path-sandbox miss (any toolkit wording), return the unified dict."""
+    if isinstance(result_or_message, dict):
+        err = str(result_or_message.get("error") or "")
+        if not err:
+            return None
+        low = err.lower()
+        if err == PATH_OUT_OF_ROOTS or (
+            "escape" in low and ("root" in low or "workspace" in low)
+        ):
+            out = path_out_of_roots_error(
+                detail=None
+                if err == PATH_OUT_OF_ROOTS
+                else err
+            )
+            # Preserve non-conflicting extras (e.g. error_type from the engine).
+            for k, v in result_or_message.items():
+                if k not in out:
+                    out[k] = v
+            return out
+        return None
+    err = str(result_or_message or "")
+    low = err.lower()
+    if "path_out_of_roots" in low or (
+        "escape" in low and ("root" in low or "workspace" in low)
+    ):
+        return path_out_of_roots_error(detail=err or None)
+    return None
+
+
+def path_under_roots(target: Path, roots: Iterable[Path]) -> bool:
+    """True when `target` resolves under any authorized root."""
+    resolved = target.resolve()
+    for root in roots:
+        try:
+            resolved.relative_to(Path(root).resolve())
+            return True
+        except ValueError:
+            continue
+    return False
 
 
 @dataclass

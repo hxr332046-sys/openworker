@@ -58,9 +58,25 @@ def test_selfwake_tools(tmp_path):
 
     assert sleep_for(30)["ok"]
     assert wake_on("job-9")["job_id"] == "job-9"
+    # sleep_until cancels prior timers (anti-stack); still leaves one timer + completion + event
     assert sleep_until((_now() + timedelta(minutes=5)).isoformat())["fire_at"]
     assert wake_on_event("alert-fired")["event_key"] == "alert-fired"
 
     pend = store.pending("s1")
-    assert len(pend) == 4
+    assert len(pend) == 3
     assert {w.kind for w in pend} == {"timer", "completion", "event"}
+
+
+def test_sleep_for_cancels_prior_timers_and_clamps(tmp_path):
+    store = WakeStore(tmp_path / "wakes.json")
+    sleep_for, _sleep_until, _wake_on, _wake_on_event = selfwake_tools(store, "s1")
+
+    first = sleep_for(45, note="a")
+    second = sleep_for(180, note="b")
+    assert second["seconds"] == 60
+    assert second["clamped_from"] == 180
+    assert second.get("cancelled_prior_timers") == 1
+    pending_timers = [w for w in store.pending("s1") if w.kind == "timer"]
+    assert len(pending_timers) == 1
+    assert pending_timers[0].id == second["wake_id"]
+    assert first["wake_id"] not in {w.id for w in store.pending("s1")}

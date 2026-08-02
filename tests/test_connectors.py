@@ -320,8 +320,9 @@ def test_connector_list_descriptors(tmp_path):
         by_name["github"]["available"] is True
         and by_name["github"]["connected"] is False
     )
+    # UI list must match engine truth (§36): browser_open_url is a read → no approval.
     assert any(
-        t["name"] == "browser_open_url" and t["requires_approval"]
+        t["name"] == "browser_open_url" and t["requires_approval"] is False
         for t in by_name["browser"]["tools"]
     )
     # telegram exposes a bot_token field + setup instructions

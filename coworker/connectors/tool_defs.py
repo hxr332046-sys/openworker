@@ -79,7 +79,7 @@ TOOL_DEFS: tuple[ConnectorToolDef, ...] = (
         "browser_upload_file",
         "Upload file",
         "write",
-        "Upload a local file through a file input.",
+        "Upload a local file through a file input. Prefer for live-site uploads over ad-hoc Playwright scripts.",
     ),
     ConnectorToolDef(
         "browser", "browser_wait", "Wait", "read", "Wait for time or an element."
@@ -1197,7 +1197,8 @@ def tool_dicts(secrets: SecretStore, connector: str) -> list[dict[str, Any]]:
                 "kind": tool.kind,
                 "description": tool.description,
                 "enabled": bool(overrides.get(tool.name, tool.default_enabled)),
-                "requires_approval": True,
+                # Same truth as the engine registry (§36): reads never gate.
+                "requires_approval": approval_for_tool(tool.name, default=True),
             }
         )
     return out

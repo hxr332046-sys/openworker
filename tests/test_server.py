@@ -208,7 +208,7 @@ def test_artifact_read_rejects_path_escape(tmp_path):
         "/v1/sessions/unknown/artifacts/read", params={"path": "../outside.md"}
     ).json()
     assert escaped["ok"] is False
-    assert "escapes" in escaped["error"]
+    assert escaped["error"] in ("PATH_OUT_OF_ROOTS",) or "escapes" in escaped["error"]
 
 
 def test_sessions_hide_scheduled_internal_runs(tmp_path):

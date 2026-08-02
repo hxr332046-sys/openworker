@@ -87,7 +87,8 @@ def _git(context: AgentContext) -> list:
 
 
 def _search(context: AgentContext) -> list:
-    return search_tools(str(context.workspace))  # grep (ripgrep, .gitignore-aware)
+    # Pass session roots so grep accepts authorized secondary folders (same as files).
+    return search_tools(str(context.workspace), roots=getattr(context, "roots", None))
 
 
 def _shell(context: AgentContext) -> list:

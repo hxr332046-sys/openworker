@@ -63,7 +63,8 @@ def test_ripgrep_uses_the_same_ignored_dirs_as_the_python_fallback(tmp_path, mon
 
 def test_grep_rejects_path_escape(tmp_path):
     grep = search_tools(str(tmp_path))[0]
-    assert "escapes" in grep(pattern="x", path="../..")["error"]
+    err = grep(pattern="x", path="../..")
+    assert err["error"] == "PATH_OUT_OF_ROOTS" or "escapes" in err["error"]
 
 
 def test_py_grep_fallback_skips_ignored_dirs(tmp_path):
@@ -135,7 +136,8 @@ def test_read_file_truncates_long_lines(tmp_path):
 
 def test_read_file_rejects_escape_and_non_files(tmp_path):
     read_file = file_tools(str(tmp_path))[0]
-    assert "escapes" in read_file(path="../secret.txt")["error"]
+    err = read_file(path="../secret.txt")
+    assert err["error"] == "PATH_OUT_OF_ROOTS" or "escapes" in err["error"]
     assert "not a file" in read_file(path="missing.txt")["error"]
 
 

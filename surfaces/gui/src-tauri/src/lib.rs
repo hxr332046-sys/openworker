@@ -36,11 +36,17 @@ struct ServerProcess(Mutex<Option<Child>>);
 /// releases the hold (kills `caffeinate` on macOS, clears the execution state on Windows).
 struct KeepAwake(Mutex<Option<KeepAwakeGuard>>);
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .map(|a| a.port())
-        .unwrap_or(8765)
+fn free_port() -> Result<u16, String> {
+    // Do NOT fall back to a fixed port (e.g. 8765): that races with a hand-run server and
+    // leaves the SPA talking to the wrong process. Retry a few ephemeral binds instead.
+    let mut last = String::from("no free port");
+    for _ in 0..8 {
+        match std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()) {
+            Ok(addr) => return Ok(addr.port()),
+            Err(e) => last = e.to_string(),
+        }
+    }
+    Err(last)
 }
 
 fn launch_token() -> String {
@@ -578,7 +584,14 @@ async fn install_update(
 }
 
 pub fn run() {
-    let port = free_port();
+    let port = match free_port() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("[coworker] failed to reserve a localhost port: {e}");
+            // Last-resort ephemeral from OS entropy — still better than colliding on 8765.
+            (std::process::id() as u16).saturating_add(10000) | 1
+        }
+    };
     let api_token = launch_token();
     let http = format!("http://127.0.0.1:{port}");
     let ws = format!("ws://127.0.0.1:{port}");
@@ -669,6 +682,17 @@ pub fn run() {
                 Ok(child) => Some(child),
                 Err(e) => {
                     eprintln!("[coworker] failed to start server sidecar: {e}");
+                    // Release builds are windows_subsystem — stderr is invisible. Surface a
+                    // native dialog so "window opens but nothing works" is diagnosable.
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                    app.dialog()
+                        .message(format!(
+                            "Failed to start the Hugo backend:\n\n{e}\n\n\
+                             Check that the Python sidecar / venv is installed, then relaunch."
+                        ))
+                        .title("Hugo — backend failed to start")
+                        .kind(MessageDialogKind::Error)
+                        .blocking_show();
                     None
                 }
             };
