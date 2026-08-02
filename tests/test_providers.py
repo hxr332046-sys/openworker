@@ -154,6 +154,29 @@ def test_gpt56_tools_pin_reasoning_effort_none():
     assert "reasoning_effort" not in calls[4] and "reasoning_effort" not in calls[5]
 
 
+def test_deepseek_thinking_defaults_to_high_but_respects_none_and_max():
+    """Normal DeepSeek turns get high thinking; compaction passes none; hard steps may max."""
+    client = _FakeClient(_response(content="x"))
+    provider = OpenAIProvider(client=client)
+    calls = client.chat.completions.calls
+
+    provider.complete(model="deepseek-v4-flash", messages=[])
+    assert calls[0]["reasoning_effort"] == "high"
+    assert calls[0]["extra_body"] == {"thinking": {"type": "enabled"}}
+
+    provider.complete(
+        model="deepseek-v4-flash", messages=[], reasoning_effort="none"
+    )
+    assert calls[1]["reasoning_effort"] == "none"
+    assert "extra_body" not in calls[1]
+
+    provider.complete(
+        model="deepseek-v4-flash", messages=[], reasoning_effort="max"
+    )
+    assert calls[2]["reasoning_effort"] == "max"
+    assert calls[2]["extra_body"] == {"thinking": {"type": "enabled"}}
+
+
 class _EffortRejectingCompletions:
     """Behaves like the live API: tools + any effort other than 'none' → the 400."""
 

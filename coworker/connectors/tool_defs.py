@@ -79,7 +79,7 @@ TOOL_DEFS: tuple[ConnectorToolDef, ...] = (
         "browser_upload_file",
         "Upload file",
         "write",
-        "Upload a local file through a file input.",
+        "Upload a local file through a file input. Prefer for live-site uploads over ad-hoc Playwright scripts.",
     ),
     ConnectorToolDef(
         "browser", "browser_wait", "Wait", "read", "Wait for time or an element."

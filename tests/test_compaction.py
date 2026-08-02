@@ -102,7 +102,7 @@ class FakeSummarizer:
 
 def test_trigger_is_min_of_pct_and_cap():
     assert trigger_tokens(100_000) == 80_000
-    assert trigger_tokens(1_000_000) == DEFAULT_CAP_TOKENS  # the 250k cap wins
+    assert trigger_tokens(1_000_000) == DEFAULT_CAP_TOKENS  # sweet-spot cap wins
     assert trigger_tokens(None) == int(0.8 * DEFAULT_CONTEXT_WINDOW)
     # both knobs are user-overridable
     assert trigger_tokens(100_000, threshold_pct=0.5, cap_tokens=40_000) == 40_000
@@ -202,6 +202,8 @@ def test_summarize_span_passes_model_and_raises_on_empty():
     assert out == "## ok"
     assert fake.calls[0]["model"] == "prov:model-x"
     assert fake.calls[0]["tools"] is None
+    # Bookkeeping must not inherit thinking-mode defaults (DeepSeek max effort hang).
+    assert fake.calls[0]["reasoning_effort"] == "none"
 
     with pytest.raises(RuntimeError):
         summarize_span(FakeSummarizer(text="  "), "m", [user("hi")])

@@ -354,7 +354,10 @@ def make_browser_automation_tools() -> list[Callable[..., Any]]:
             browser_open_url,
             _schema(
                 "browser_open_url",
-                "Open a URL in the local Playwright browser session.",
+                "Open a live http(s) URL in the built-in browser session. "
+                "Prefer this (then browser_upload_file / browser_click) for site upload/analyze flows "
+                "instead of writing a new Playwright script. Use a script only for screenshots/"
+                "html2canvas after the page is already analyzed.",
                 {"url": {"type": "string"}, "wait_until": {"type": "string"}},
                 ["url"],
             ),
@@ -423,7 +426,8 @@ def make_browser_automation_tools() -> list[Callable[..., Any]]:
             browser_click,
             _schema(
                 "browser_click",
-                "Click a visible page element by CSS selector, text=label, role=button:Name, or text fallback. Requires approval.",
+                "Click a visible page element by CSS selector, text=label, role=button:Name, or text fallback. "
+                "Use for Analyze/Submit on live pages after browser_upload_file. Requires approval.",
                 {"target": {"type": "string"}},
                 ["target"],
             ),
@@ -503,7 +507,9 @@ def make_browser_automation_tools() -> list[Callable[..., Any]]:
             browser_upload_file,
             _schema(
                 "browser_upload_file",
-                "Upload a local file through a file input. Requires approval.",
+                "Upload a local file through a file input on the current page (CSS/text target). "
+                "Preferred path for live-site file analysis vs inventing sync_playwright scripts. "
+                "Requires approval.",
                 {"target": {"type": "string"}, "path": {"type": "string"}},
                 ["target", "path"],
             ),
